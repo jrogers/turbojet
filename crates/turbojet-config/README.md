@@ -7,7 +7,7 @@ counterparties, initiators and their stores, read from TOML and reloaded while r
 [acceptor]
 begin_string = "FIX.4.2"
 sender_comp_id = "VENUE"
-listen = "0.0.0.0:9876"
+listen = "0.0.0.0:9876"            # or several: ["0.0.0.0:9876", "[::]:9876"]
 unknown = "refuse"                  # or "admit": unlisted counterparties get [defaults]
 
 [store.main]

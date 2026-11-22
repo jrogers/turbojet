@@ -637,24 +637,30 @@ async fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    run(acceptor, listener, tls).await
+    run(acceptor, vec![listener], tls).await
 }
 
-/// Serves `acceptor` on `listener` (with TLS, if given) until a shutdown signal, then logs its
-/// sessions out.
-async fn run(acceptor: Acceptor, listener: TcpListener, tls: Option<tls::TlsAcceptor>) -> ExitCode {
-    let serve = {
-        let acceptor = acceptor.clone();
-        async move {
+/// Serves `acceptor` on each of `listeners` (with TLS, if given) until a shutdown signal, then
+/// logs its sessions out. One acceptor on several listeners shares its sessions and connection
+/// limits across them.
+async fn run(acceptor: Acceptor, listeners: Vec<TcpListener>, tls: Option<tls::TlsAcceptor>) -> ExitCode {
+    let mut serving = tokio::task::JoinSet::new();
+    for listener in listeners {
+        let (acceptor, tls) = (acceptor.clone(), tls.clone());
+        serving.spawn(async move {
             match tls {
                 Some(tls) => acceptor.serve_tls(listener, tls).await,
                 None => acceptor.serve(listener).await,
             }
-        }
-    };
+        });
+    }
     tokio::select! {
-        result = serve => {
-            if let Err(e) = result {
+        Some(result) = serving.join_next() => {
+            let failed = match result {
+                Ok(served) => served.err().map(|e| e.to_string()),
+                Err(e) => Some(e.to_string()),
+            };
+            if let Some(e) = failed {
                 error!("accept failed: {e}");
                 return ExitCode::FAILURE;
             }
@@ -703,16 +709,19 @@ async fn serve_file(path: &Path, app: Arc<GatewayApp>, message_log: Option<Arc<d
             return ExitCode::FAILURE;
         }
     };
-    let listen = sessions.listen().expect("a file with [acceptor] has listen");
-    let listener = match TcpListener::bind(&listen).await {
-        Ok(l) => l,
-        Err(e) => {
-            error!("failed to bind {listen}: {e}");
-            return ExitCode::FAILURE;
+    let mut listeners = Vec::new();
+    for listen in sessions.listen_addresses() {
+        match TcpListener::bind(&listen).await {
+            Ok(listener) => listeners.push(listener),
+            Err(e) => {
+                error!("failed to bind {listen}: {e}");
+                return ExitCode::FAILURE;
+            }
         }
-    };
+    }
+    let addrs: Vec<String> = listeners.iter().filter_map(|l| l.local_addr().ok()).map(|a| a.to_string()).collect();
     info!(
-        addr = %listener.local_addr().map(|a| a.to_string()).unwrap_or(listen),
+        ?addrs,
         comp_id = %base.sender_comp_id,
         file = %path.display(),
         counterparties = ?sessions.counterparties(),
@@ -722,7 +731,7 @@ async fn serve_file(path: &Path, app: Arc<GatewayApp>, message_log: Option<Arc<d
     );
     let acceptor = sessions.acceptor(app).expect("the file has [acceptor]");
     reload_file_on_hangup(Arc::new(sessions), acceptor.clone());
-    run(acceptor, listener, tls).await
+    run(acceptor, listeners, tls).await
 }
 
 /// On Unix, reloads the sessions file on each SIGHUP, keeping the one in use if it doesn't load.

@@ -440,6 +440,15 @@ fn fixed_keys(
     Ok(())
 }
 
+/// Refuses an empty `listen`, which would serve no one. An address listed twice is left to bind
+/// to refuse: port 0 twice is two ports.
+fn check_listen(addresses: &[String]) -> Result<(), Error> {
+    if addresses.is_empty() {
+        return Err(Error::at("acceptor", "listen", "needs an address"));
+    }
+    Ok(())
+}
+
 /// The acceptor's settings fixed until a restart.
 fn fixed(acceptor: &RawAcceptor, context: &Context<'_>) -> Result<SessionConfig, Error> {
     let mut config = SessionConfig::new(&acceptor.begin_string, &acceptor.sender_comp_id);
@@ -453,6 +462,7 @@ fn fixed(acceptor: &RawAcceptor, context: &Context<'_>) -> Result<SessionConfig,
             return Err(Error::at("acceptor", key, "must be at least 1"));
         }
     }
+    check_listen(acceptor.listen.addresses())?;
     acceptor.allowed().map_err(|e| Error::at("acceptor", "allowed_ips", e))?;
     acceptor.proxies().map_err(|e| Error::at("acceptor", "proxy_protocol", e))?;
     Ok(config)
@@ -1148,6 +1158,10 @@ mod tests {
         assert_eq!(loaded.acceptor().base.appl_versions.len(), 1);
         let zero = ACCEPTOR.replace("listen", "max_queued_sends = 0\nlisten");
         assert!(parse(&zero, &context).err().unwrap().to_string().starts_with("acceptor: max_queued_sends"));
+        let none = ACCEPTOR.replace("listen = \"127.0.0.1:0\"", "listen = []");
+        assert_eq!(parse(&none, &context).err().unwrap().to_string(), "acceptor: listen: needs an address");
+        let neither = ACCEPTOR.replace("listen = \"127.0.0.1:0\"", "listen = 9876");
+        assert!(parse(&neither, &context).err().unwrap().to_string().contains("an address, or a list of addresses"));
     }
 
     #[test]

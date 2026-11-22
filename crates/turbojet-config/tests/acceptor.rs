@@ -170,6 +170,27 @@ async fn a_counterparty_removed_is_logged_out() {
     venue.log_on("NEWCO").await;
 }
 
+/// `listen` may list several addresses, and one acceptor serves a listener on each, its sessions
+/// shared: FUND logs on at the first while BROKER logs on at the second. The same address written
+/// as a list is no change to reload.
+#[tokio::test]
+async fn one_acceptor_serves_each_address_listen_lists() {
+    let listed = FILE.replace("listen = \"127.0.0.1:0\"", "listen = [\"127.0.0.1:0\", \"127.0.0.1:0\"]");
+    let mut venue = Venue::start(&listed).await;
+    assert_eq!(venue.sessions.listen_addresses(), ["127.0.0.1:0", "127.0.0.1:0"]);
+    assert_eq!(venue.sessions.listen().as_deref(), Some("127.0.0.1:0"));
+    venue.log_on("FUND").await;
+    let second = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    venue.addr = second.local_addr().unwrap().to_string();
+    tokio::spawn(venue.acceptor.clone().serve(second));
+    venue.log_on("BROKER").await;
+    assert_eq!(venue.acceptor.statuses().len(), 2);
+
+    let one = Venue::start(FILE).await;
+    one.rewrite(&FILE.replace("listen = \"127.0.0.1:0\"", "listen = [\"127.0.0.1:0\"]"));
+    assert!(one.reload().unwrap().is_empty());
+}
+
 #[tokio::test]
 async fn a_bad_reload_keeps_the_file_in_use() {
     let mut venue = Venue::start(FILE).await;
@@ -179,6 +200,10 @@ async fn a_bad_reload_keeps_the_file_in_use() {
             "counterparty FUND: max_latency",
         ),
         (FILE.replace("\"VENUE\"", "\"OTHER\""), "acceptor: sender_comp_id: can't change until a restart"),
+        (
+            FILE.replace("listen = \"127.0.0.1:0\"", "listen = [\"127.0.0.1:0\", \"127.0.0.1:1\"]"),
+            "acceptor: listen: can't change until a restart",
+        ),
         (
             FILE.replace("listen = \"127.0.0.1:0\"", "listen = \"127.0.0.1:0\"\nproxy_protocol = [\"10.0.0.1\"]"),
             "acceptor: proxy_protocol: can't change until a restart",

@@ -173,13 +173,31 @@ pub(crate) struct RawReconnect {
     pub jitter: Option<bool>,
 }
 
+/// `[acceptor] listen`: an address, or several, for one acceptor to serve on each.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(untagged, expecting = "an address, or a list of addresses")]
+pub(crate) enum Listen {
+    One(String),
+    Many(Vec<String>),
+}
+
+impl Listen {
+    /// The addresses, in the file's order.
+    pub(crate) fn addresses(&self) -> &[String] {
+        match self {
+            Self::One(address) => std::slice::from_ref(address),
+            Self::Many(addresses) => addresses,
+        }
+    }
+}
+
 /// `[acceptor]`: what's fixed until a restart, and how unlisted counterparties are treated.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RawAcceptor {
     pub begin_string: String,
     pub sender_comp_id: String,
-    pub listen: String,
+    pub listen: Listen,
     #[serde(default)]
     pub unknown: Unknown,
     pub logon_timeout: Option<String>,

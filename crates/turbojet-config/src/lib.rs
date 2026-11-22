@@ -5,7 +5,7 @@
 //! [acceptor]
 //! begin_string = "FIX.4.2"
 //! sender_comp_id = "VENUE"
-//! listen = "0.0.0.0:9876"
+//! listen = "0.0.0.0:9876"            # or several: ["0.0.0.0:9876", "[::]:9876"]
 //! unknown = "refuse"                  # or "admit": unlisted counterparties get [defaults]
 //!
 //! [store.main]
@@ -50,7 +50,9 @@
 //! # Keys
 //!
 //! `[acceptor]`, fixed until a restart except `unknown`, `allowed_ips` and the TLS files: `begin_string`,
-//! `sender_comp_id`, `listen`, `unknown` (`refuse`, the default, or `admit`), `logon_timeout`,
+//! `sender_comp_id`, `listen` (an address, or a list of them, `["0.0.0.0:9876", "[::]:9876"]`, to
+//! serve the acceptor on each of: see [`listen_addresses`](SessionsFile::listen_addresses)),
+//! `unknown` (`refuse`, the default, or `admit`), `logon_timeout`,
 //! `max_queued_sends`, `max_connections`, `max_connections_per_ip`, `allowed_ips` (the IP addresses and CIDR
 //! ranges connections are accepted from, `["10.1.0.0/16", "203.0.113.5"]`; any, if it's left
 //! out), `proxy_protocol` (the load balancers' addresses, the same way, whose connections start
@@ -319,9 +321,18 @@ impl SessionsFile {
         SessionsFileBuilder { path: path.into(), clock: Clock::system(), message_log: None, registered: HashMap::new() }
     }
 
-    /// The address to listen on, `[acceptor] listen`, if the file has an acceptor.
+    /// The address to listen on, the first of `[acceptor] listen`, if the file has an acceptor.
+    /// See [`listen_addresses`](Self::listen_addresses) for all of them.
     pub fn listen(&self) -> Option<String> {
-        self.current.get().raw.acceptor.as_ref().map(|acceptor| acceptor.listen.clone())
+        self.listen_addresses().into_iter().next()
+    }
+
+    /// Every address of `[acceptor] listen`, in the file's order; none if the file has no
+    /// acceptor. Serve the [`acceptor`](Self::acceptor) on a listener bound to each: one acceptor
+    /// on several listeners shares its sessions and connection limits across them.
+    pub fn listen_addresses(&self) -> Vec<String> {
+        let loaded = self.current.get();
+        loaded.raw.acceptor.as_ref().map_or_else(Vec::new, |acceptor| acceptor.listen.addresses().to_vec())
     }
 
     /// What happens to a counterparty the file doesn't list.

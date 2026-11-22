@@ -100,7 +100,7 @@ fn check_acceptor(old: &RawAcceptor, new: &RawAcceptor) -> Result<(), Error> {
     let fixed = [
         ("begin_string", old.begin_string == new.begin_string),
         ("sender_comp_id", old.sender_comp_id == new.sender_comp_id),
-        ("listen", old.listen == new.listen),
+        ("listen", old.listen.addresses() == new.listen.addresses()),
         ("logon_timeout", old.logon_timeout == new.logon_timeout),
         ("max_queued_sends", old.max_queued_sends == new.max_queued_sends),
         ("max_connections", old.max_connections == new.max_connections),
