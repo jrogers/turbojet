@@ -94,6 +94,15 @@ coming from the client the header names: for the allowed addresses, the per-addr
 come, so a client reaching the listener directly can't claim another's address. In a sessions
 file it's `proxy_protocol` in `[acceptor]`, fixed until a restart.
 
+## Several addresses
+
+One `Acceptor` can serve several listeners: call `serve` (or `serve_tls`) on a clone for each.
+They share its sessions, its store and its connection limits, so a counterparty may log on at any
+of them, and `max_connections` counts across them all. In a sessions file, `listen` in
+`[acceptor]` takes a list, `listen = ["10.0.0.5:9876", "[::1]:9876"]`, fixed until a restart, and
+`SessionsFile::listen_addresses` gives each address to bind. With `[acceptor.tls]` the acceptor
+refuses plain connections, so every address is served with `serve_tls`.
+
 ## Configuration files
 
 `turbojet-config` reads all of this from a TOML file: an `[acceptor]`, `[defaults]` and a

@@ -29,6 +29,13 @@ Notable changes to the published crates.
   allows only letters and digits rejected the hyphen. A `cl_ord_id` an order gives is still used
   as it is.
 
+### `turbojet-config`
+
+- **Added:** `[acceptor] listen` takes a list of addresses as well as one, and
+  `SessionsFile::listen_addresses` returns them all, for the one acceptor to serve a listener
+  bound to each: its sessions and connection limits are shared across them. `listen` returns the
+  first. Fixed until a restart, as before; the example gateway serves each.
+
 ## 0.12.2 (2026-12-04)
 
 ### `turbojet`
