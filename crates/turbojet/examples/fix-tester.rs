@@ -1,5 +1,6 @@
 //! An order-entry tester for a FIX 4.2 venue: logs on, enters the orders a JSON file lists, shows
-//! every ExecutionReport and OrderCancelReject as it arrives, and cancels orders.
+//! every ExecutionReport and OrderCancelReject as it arrives, and cancels orders. It shows every
+//! message sent and received too, fields named from the FIX 4.2 dictionary.
 //!
 //! ```sh
 //! cargo run --example venue                  # a venue to try it on, that fills orders
@@ -26,14 +27,16 @@
 //! file lists, one `TAG=VALUE` a line (blank lines and `#` comments skipped). An order's own
 //! `fields` win over these.
 //!
-//! On a terminal it shows the orders in a table above a log of updates: ↑/↓ (or j/k) select an
-//! order, `c` cancels it, `s` asks the venue for its state, `a` cancels every open order, `n`
-//! enters a new one, `o` enters those of another orders file, `f` adds the fields of another fields
-//! file to every order from then on, `q` or Ctrl-C logs out. A new order is typed as `SIDE QTY
-//! SYMBOL [PRICE]` (`buy 100 ACME 85.10`) or as one of the file's JSON objects, and a file as its
-//! path (`~/` is the home directory); Enter enters it and Esc drops it. Without `--orders`, a
-//! terminal on stdin means no orders to start with. Otherwise (stdout piped to a file, say) it
-//! prints the updates one per line, and Ctrl-C logs out.
+//! On a terminal it shows the orders in a table above a log of updates and a list of the messages,
+//! one a line: ↑/↓ (or j/k) select an order, `c` cancels it, `s` asks the venue for its state, `a`
+//! cancels every open order, `n` enters a new one, `o` enters those of another orders file, `f` adds
+//! the fields of another fields file to every order from then on, `q` or Ctrl-C logs out. Tab moves
+//! between the orders and the messages; on a message, Enter shows it a field a line, and `m` hides
+//! or shows Heartbeats. A new order is typed as `SIDE QTY SYMBOL [PRICE]` (`buy 100 ACME 85.10`) or
+//! as one of the file's JSON objects, and a file as its path (`~/` is the home directory); Enter
+//! enters it and Esc drops it. Without `--orders`, a terminal on stdin means no orders to start
+//! with. Otherwise (stdout piped to a file, say) it prints the updates one per line and each message
+//! a field a line, and Ctrl-C logs out. Passwords are shown as `***`.
 //!
 //! Each run starts the session's sequence numbers again at 1: it keeps them in memory and sends
 //! ResetSeqNumFlag(141)=Y on Logon. A venue that keeps one sequence a day may reject that later in
@@ -47,19 +50,21 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use ratatui::crossterm::event::{self, Event as TermEvent, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-use ratatui::layout::{Constraint, Layout};
+use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::Line;
-use ratatui::widgets::{Block, List, ListItem, Row, Table, TableState};
+use ratatui::widgets::{Block, Clear, List, ListItem, ListState, Paragraph, Row, Table, TableState};
 use ratatui::{DefaultTerminal, Frame};
 use serde::Deserialize;
 use tokio::sync::mpsc;
 use tracing_subscriber::EnvFilter;
+use turbojet::codec::{Decoded, decode};
 use turbojet::fields::{Code, Decimal, FixEnum, UtcTimestamp};
 use turbojet::{
-    Application, Context, Disconnect, DiskStorage, Initiator, InitiatorConfig, MemoryStorage, Message, MessageReject,
-    MsgType, SessionConfig, SessionHandle, SessionStorage,
+    Application, Context, Disconnect, DiskStorage, Initiator, InitiatorConfig, MemoryStorage, Message, MessageLog,
+    MessageReject, MsgType, SessionConfig, SessionHandle, SessionId, SessionStorage,
 };
+use turbojet_dictionary::Dictionary;
 use turbojet_fix::fix42::{
     ExecTransType, ExecType, ExecutionReport, HandlInst, NewOrderSingle, NewOrderSingleRequired, OrdStatus, OrdType,
     OrderCancelReject, OrderCancelRequest, OrderCancelRequestRequired, OrderStatusRequest, OrderStatusRequestRequired,
@@ -68,8 +73,16 @@ use turbojet_fix::fix42::{
 
 /// More than anyone would type in by hand; a bound on the file's size in memory.
 const MAX_ORDERS: usize = 10_000;
-/// Log lines kept for the terminal view: far more than a screen holds.
+/// Log lines (and messages) kept for the terminal view: far more than a screen holds.
 const MAX_LOG_LINES: usize = 1_000;
+/// The dictionary the messages' fields are named from.
+const FIX42: &str =
+    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../dictionaries/orchestra/OrchestraFIX42.xml"));
+/// Header and trailer fields left out of a message's one-line form: its MsgSeqNum and MsgType lead
+/// it instead, and the rest are the same on every message.
+const LINE_SKIPS: [u32; 8] = [8, 9, 10, 34, 35, 49, 52, 56];
+/// Password(554), NewPassword(925) and RawData(96), which may carry credentials: shown as `***`.
+const SECRETS: [u32; 3] = [96, 554, 925];
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
@@ -82,6 +95,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let mut config =
         InitiatorConfig::new(SessionConfig::new("FIX.4.2", args.sender), args.target).with_endpoint(args.addr.as_str());
     config.reset_on_logon = !args.no_reset;
+    config.session.message_log = Some(Arc::new(Wire(tx.clone())));
     let storage: Arc<dyn SessionStorage> = match &args.store_dir {
         Some(dir) => Arc::new(DiskStorage::new(dir)?),
         None => Arc::new(MemoryStorage::new()),
@@ -89,19 +103,28 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let app = Arc::new(TesterApp { events: tx.clone() });
     let initiator = Initiator::new(config, storage, app)?;
     let session = initiator.handle();
+    let mut blotter = Blotter::new(format!("{} at {}", session.id(), args.addr));
     let mut connection = tokio::spawn({
         let initiator = initiator.clone();
         async move { initiator.connect_once().await }
     });
-    tokio::select! {
-        event = tokio::time::timeout(Duration::from_secs(10), events.recv()) => match event {
-            Ok(Some(Event::LoggedOn)) => {}
-            _ => return Err(format!("logon to {} failed", args.addr).into()),
-        },
-        result = &mut connection => return Err(format!("connection ended before logon: {:?}", result?).into()),
+    let logon_timeout = tokio::time::sleep(Duration::from_secs(10));
+    tokio::pin!(logon_timeout);
+    loop {
+        tokio::select! {
+            event = events.recv() => match event {
+                Some(Event::LoggedOn) => break,
+                // The Logon exchange itself, and the engine's warnings about it.
+                Some(Event::Wire(outbound, frame)) => blotter.on_wire(outbound, &frame),
+                Some(Event::Log(line)) => blotter.note(line),
+                Some(Event::Message(_) | Event::Key(_)) => {}
+                Some(Event::LoggedOut) | None => return Err(format!("logon to {} failed", args.addr).into()),
+            },
+            () = &mut logon_timeout => return Err(format!("logon to {} timed out", args.addr).into()),
+            result = &mut connection => return Err(format!("connection ended before logon: {:?}", result?).into()),
+        }
     }
 
-    let mut blotter = Blotter::new(format!("{} at {}", session.id(), args.addr));
     blotter.enter_orders(&session, &specs, &args.fields)?;
     if tui {
         spawn_key_reader(tx);
@@ -126,6 +149,7 @@ async fn run_tui(
     mut extra: Fields,
 ) -> Result<(), Box<dyn Error>> {
     let mut selected = TableState::default().with_selected(0);
+    let mut view = MessageView::default();
     // What's being typed, from `n`, `o` or `f` until Enter or Esc.
     let mut input: Option<(Prompt, String)> = None;
     loop {
@@ -133,9 +157,10 @@ async fn run_tui(
         if selected.selected().is_none() && !blotter.orders.is_empty() {
             selected.select_first();
         }
-        terminal.draw(|frame| draw(frame, blotter, &mut selected, input.as_ref()))?;
+        terminal.draw(|frame| draw(frame, blotter, &mut selected, &view, input.as_ref()))?;
         match events.recv().await {
             Some(Event::Message(msg)) => blotter.on_message(&msg)?,
+            Some(Event::Wire(outbound, frame)) => blotter.on_wire(outbound, &frame),
             Some(Event::Log(line)) => blotter.note(line),
             Some(Event::Key(key))
                 if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) =>
@@ -144,19 +169,8 @@ async fn run_tui(
             }
             Some(Event::Key(key)) if input.is_some() => match key.code {
                 KeyCode::Enter => {
-                    let Some((prompt, line)) = input.take() else { continue };
-                    let entered = match prompt {
-                        Prompt::Order => parse_order(&line).and_then(|spec| blotter.enter(session, &spec, &extra)),
-                        Prompt::File => read_orders(Some(&expand_home(line.trim())))
-                            .and_then(|specs| blotter.enter_orders(session, &specs, &extra)),
-                        Prompt::Fields => read_fields(&expand_home(line.trim())).map(|fields| {
-                            extra.extend(fields);
-                            let all: Vec<String> = extra.iter().map(|(tag, value)| format!("{tag}={value}")).collect();
-                            blotter.note(format!("every order now adds {}", all.join(" ")));
-                        }),
-                    };
-                    if let Err(e) = entered {
-                        blotter.note(format!("'{line}': {e}"));
+                    if let Some((prompt, line)) = input.take() {
+                        submit(&prompt, &line, session, blotter, &mut extra);
                     }
                 }
                 KeyCode::Esc => input = None,
@@ -166,7 +180,14 @@ async fn run_tui(
                 KeyCode::Char(c) => input.as_mut().into_iter().for_each(|(_, text)| text.push(c)),
                 _ => {}
             },
+            Some(Event::Key(key)) if view.selected.is_some() => {
+                if !view.detail && key.code == KeyCode::Char('q') {
+                    logout(session, blotter)?;
+                }
+                view.on_key(key.code, blotter);
+            }
             Some(Event::Key(key)) => match key.code {
+                KeyCode::Tab => view.selected = blotter.step(&view, 0),
                 KeyCode::Up | KeyCode::Char('k') => selected.select_previous(),
                 KeyCode::Down | KeyCode::Char('j') => selected.select_next(),
                 KeyCode::Char('c') => {
@@ -192,19 +213,47 @@ async fn run_tui(
     }
 }
 
+/// Acts on a line typed at `prompt`, noting in the log why if it can't.
+fn submit(prompt: &Prompt, line: &str, session: &SessionHandle, blotter: &mut Blotter, extra: &mut Fields) {
+    let entered = match prompt {
+        Prompt::Order => parse_order(line).and_then(|spec| blotter.enter(session, &spec, extra)),
+        Prompt::File => {
+            read_orders(Some(&expand_home(line.trim()))).and_then(|specs| blotter.enter_orders(session, &specs, extra))
+        }
+        Prompt::Fields => read_fields(&expand_home(line.trim())).map(|fields| {
+            extra.extend(fields);
+            let all: Vec<String> = extra.iter().map(|(tag, value)| format!("{tag}={value}")).collect();
+            blotter.note(format!("every order now adds {}", all.join(" ")));
+        }),
+    };
+    if let Err(e) = entered {
+        blotter.note(format!("'{line}': {e}"));
+    }
+}
+
 /// Prints the updates as they come until Ctrl-C, for when stdout isn't a terminal.
 async fn run_plain(
     session: &SessionHandle,
     blotter: &mut Blotter,
     events: &mut mpsc::UnboundedReceiver<Event>,
 ) -> Result<(), Box<dyn Error>> {
+    // The number of the next message to print.
+    let mut printed = 0;
     loop {
+        for msg in blotter.messages.iter().skip_while(|msg| msg.n < printed) {
+            println!("{}", msg.title);
+            for field in &msg.fields {
+                println!("  {field}");
+            }
+        }
+        printed = blotter.messages.back().map_or(0, |last| last.n + 1);
         for line in blotter.log.drain(..) {
             println!("{line}");
         }
         tokio::select! {
             event = events.recv() => match event {
                 Some(Event::Message(msg)) => blotter.on_message(&msg)?,
+                Some(Event::Wire(outbound, frame)) => blotter.on_wire(outbound, &frame),
                 Some(Event::Log(line)) => eprint!("{line}"),
                 Some(Event::Key(_) | Event::LoggedOn) => {}
                 Some(Event::LoggedOut) | None => return Ok(()),
@@ -267,9 +316,16 @@ fn parse_order(line: &str) -> Result<OrderSpec, Box<dyn Error>> {
     })
 }
 
-fn draw(frame: &mut Frame, blotter: &Blotter, selected: &mut TableState, input: Option<&(Prompt, String)>) {
-    let [table_area, log_area, help_area] =
-        Layout::vertical([Constraint::Percentage(55), Constraint::Fill(1), Constraint::Length(1)]).areas(frame.area());
+fn draw(
+    frame: &mut Frame,
+    blotter: &Blotter,
+    selected: &mut TableState,
+    view: &MessageView,
+    input: Option<&(Prompt, String)>,
+) {
+    let [table_area, log_area, messages_area, help_area] =
+        Layout::vertical([Constraint::Percentage(40), Constraint::Fill(1), Constraint::Fill(1), Constraint::Length(1)])
+            .areas(frame.area());
 
     const HEADER: [&str; 10] =
         ["ClOrdID", "Symbol", "Side", "Type", "Qty", "Price", "Status", "Leaves", "Cum", "AvgPx"];
@@ -322,6 +378,8 @@ fn draw(frame: &mut Frame, blotter: &Blotter, selected: &mut TableState, input: 
     });
     frame.render_widget(List::new(items).block(Block::bordered().title(" Log ")), log_area);
 
+    view.draw(frame, messages_area, blotter);
+
     let help = match input {
         Some((Prompt::Order, text)) => {
             Line::from(format!(" new order (SIDE QTY SYMBOL [PRICE], Enter sends, Esc drops): {text}█"))
@@ -330,8 +388,11 @@ fn draw(frame: &mut Frame, blotter: &Blotter, selected: &mut TableState, input: 
         Some((Prompt::Fields, text)) => {
             Line::from(format!(" fields file (Enter adds them to every order, Esc drops): {text}█"))
         }
+        None if view.selected.is_some() => {
+            Line::from(" ↑/↓ select   Enter show   m Heartbeats   Tab orders   q quit").style(Style::new().dark_gray())
+        }
         None => Line::from(
-            " ↑/↓ select   c cancel   s status   a cancel all   n new order   o orders file   f fields file   q quit",
+            " ↑/↓ select   c cancel   s status   a cancel all   n new order   o orders file   f fields file   Tab messages   q quit",
         )
         .style(Style::new().dark_gray()),
     };
@@ -488,12 +549,23 @@ struct Blotter {
     orders: Vec<Order>,
     by_cl_ord_id: HashMap<String, usize>,
     log: VecDeque<String>,
+    /// The messages sent and received, the newest [`MAX_LOG_LINES`].
+    messages: VecDeque<WireMessage>,
+    names: Names,
 }
 
 impl Blotter {
     fn new(title: String) -> Self {
         let run = base36(SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs()));
-        Self { title, run, orders: Vec::new(), by_cl_ord_id: HashMap::new(), log: VecDeque::new() }
+        Self {
+            title,
+            run,
+            orders: Vec::new(),
+            by_cl_ord_id: HashMap::new(),
+            log: VecDeque::new(),
+            messages: VecDeque::new(),
+            names: Names::new(),
+        }
     }
 
     fn note(&mut self, line: String) {
@@ -501,6 +573,39 @@ impl Blotter {
             self.log.pop_front();
         }
         self.log.push_back(line);
+    }
+
+    /// Keeps a message sent or received, as the message log saw it on the wire.
+    fn on_wire(&mut self, outbound: bool, frame: &[u8]) {
+        let arrow = if outbound { "out" } else { "in " };
+        let Decoded::Message(msg, _) = decode(frame) else {
+            let frame = frame.escape_ascii().to_string().replace("\\x01", "|");
+            self.note(format!("{arrow} undecodable: {frame}"));
+            return;
+        };
+        if self.messages.len() == MAX_LOG_LINES {
+            self.messages.pop_front();
+        }
+        let n = self.messages.back().map_or(0, |last| last.n + 1);
+        let (title, line, fields) = self.names.describe(arrow, &msg);
+        let heartbeat = msg.get(35) == Some("0");
+        self.messages.push_back(WireMessage { n, outbound, heartbeat, title, line, fields });
+    }
+
+    fn visible(&self, hide_heartbeats: bool) -> impl Iterator<Item = &WireMessage> {
+        self.messages.iter().filter(move |msg| !(hide_heartbeats && msg.heartbeat))
+    }
+
+    /// The message `by` places after the selected one among those shown (before it if `by` is
+    /// negative), staying at the first or last; the newest if the selected one isn't shown.
+    fn step(&self, view: &MessageView, by: isize) -> Option<usize> {
+        let visible: Vec<usize> = self.visible(view.hide_heartbeats).map(|msg| msg.n).collect();
+        let last = visible.len().checked_sub(1)?;
+        let position = match view.selected.and_then(|n| visible.iter().position(|&shown| shown == n)) {
+            Some(position) => position.saturating_add_signed(by).min(last),
+            None => last,
+        };
+        Some(visible[position])
     }
 
     /// Enters every order.
@@ -527,7 +632,8 @@ impl Blotter {
             return Err(format!("ClOrdID {cl_ord_id} appears twice").into());
         }
         let msg = spec.new_order(&cl_ord_id, extra);
-        let line = format!("-> {cl_ord_id}: {msg}");
+        let price = spec.price.map_or_else(String::new, |price| format!(" at {price}"));
+        let line = format!("-> {cl_ord_id}: {} {} {}{price}", name(&Code::from(spec.side())), spec.qty, spec.symbol);
         session.send(msg)?;
         self.note(line);
         self.by_cl_ord_id.insert(cl_ord_id.clone(), index);
@@ -698,13 +804,161 @@ fn name<E: FixEnum + std::fmt::Debug>(code: &Code<E>) -> String {
     code.known().map_or_else(|| code.code().to_string(), |value| format!("{value:?}"))
 }
 
+/// A message sent or received, formatted as it arrived.
+struct WireMessage {
+    /// Its number in this run, counting from 0: which one is selected.
+    n: usize,
+    outbound: bool,
+    heartbeat: bool,
+    /// Direction, MsgSeqNum, MsgType and its name: `out #2 D NewOrderSingle`.
+    title: String,
+    /// The title and the body's fields, named: `... ClOrdID=T1 Side=1(Buy)`.
+    line: String,
+    /// Every field, one an entry: `54 Side=1 (Buy)`.
+    fields: Vec<String>,
+}
+
+/// What the messages pane shows.
+#[derive(Default)]
+struct MessageView {
+    /// The selected message's number, while the keys move among the messages; `None` while they
+    /// move among the orders, and the pane shows the newest.
+    selected: Option<usize>,
+    /// Whether the selected message is shown a field a line, and its first field shown.
+    detail: bool,
+    scroll: u16,
+    hide_heartbeats: bool,
+}
+
+impl MessageView {
+    /// Moves among the messages, or scrolls the one shown a field a line.
+    fn on_key(&mut self, key: KeyCode, blotter: &Blotter) {
+        match key {
+            KeyCode::Up | KeyCode::Char('k') if self.detail => self.scroll = self.scroll.saturating_sub(1),
+            KeyCode::Down | KeyCode::Char('j') if self.detail => self.scroll = self.scroll.saturating_add(1),
+            KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q') if self.detail => self.detail = false,
+            _ if self.detail => {}
+            KeyCode::Up | KeyCode::Char('k') => self.selected = blotter.step(self, -1),
+            KeyCode::Down | KeyCode::Char('j') => self.selected = blotter.step(self, 1),
+            KeyCode::Enter => {
+                self.detail = true;
+                self.scroll = 0;
+            }
+            KeyCode::Char('m') => {
+                self.hide_heartbeats = !self.hide_heartbeats;
+                self.selected = blotter.step(self, 0);
+            }
+            KeyCode::Tab | KeyCode::Esc => self.selected = None,
+            _ => {}
+        }
+    }
+
+    /// The messages pane, and the selected message a field a line over everything if it's open.
+    fn draw(&self, frame: &mut Frame, messages_area: Rect, blotter: &Blotter) {
+        // The newest messages that fit, or those around the selected one.
+        let visible: Vec<&WireMessage> = blotter.visible(self.hide_heartbeats).collect();
+        let height = usize::from(messages_area.height.saturating_sub(2));
+        let position = self.selected.and_then(|n| visible.iter().position(|msg| msg.n == n));
+        let skip = match position {
+            Some(position) => {
+                position.saturating_sub(height.saturating_sub(1)).min(visible.len().saturating_sub(height))
+            }
+            None => visible.len().saturating_sub(height),
+        };
+        let items = visible.iter().skip(skip).map(|msg| {
+            let style = if msg.outbound { Style::new().fg(Color::Cyan) } else { Style::new() };
+            ListItem::new(msg.line.as_str()).style(style)
+        });
+        let title = if self.hide_heartbeats { " Messages (no Heartbeats) " } else { " Messages " };
+        let mut list_state = ListState::default().with_selected(position.map(|position| position - skip));
+        let list = List::new(items)
+            .block(Block::bordered().title(title))
+            .highlight_style(Style::new().add_modifier(Modifier::REVERSED));
+        frame.render_stateful_widget(list, messages_area, &mut list_state);
+
+        if self.detail
+            && let Some(msg) = position.map(|position| visible[position])
+        {
+            let area = frame.area();
+            let popup = Rect::new(area.width / 10, area.height / 10, area.width * 8 / 10, area.height * 8 / 10);
+            let lines: Vec<Line> = msg.fields.iter().map(|field| Line::from(field.as_str())).collect();
+            frame.render_widget(Clear, popup);
+            frame.render_widget(
+                Paragraph::new(lines).scroll((self.scroll, 0)).block(
+                    Block::bordered().title(format!(" {} ", msg.title)).title_bottom(" ↑/↓ scroll   Esc closes "),
+                ),
+                popup,
+            );
+        }
+    }
+}
+
+/// Names fields, and enumerated fields' values, from the FIX 4.2 dictionary.
+struct Names(Dictionary);
+
+impl Names {
+    fn new() -> Self {
+        Self(Dictionary::from_orchestra(FIX42).expect("the FIX 4.2 dictionary loads"))
+    }
+
+    /// A message's title, its one-line form and its fields one an entry.
+    fn describe(&self, arrow: &str, msg: &Message) -> (String, String, Vec<String>) {
+        let msg_type = msg.get(35).unwrap_or_default();
+        let type_name = self.value(35, msg_type).unwrap_or_default();
+        let title = format!("{arrow} #{} {msg_type} {type_name}", msg.get(34).unwrap_or("?"));
+        let mut line = title.clone();
+        let mut fields = Vec::new();
+        for (tag, value) in msg.fields_bytes() {
+            let value = if SECRETS.contains(&tag) {
+                "***".to_owned()
+            } else {
+                String::from_utf8(value.to_vec()).unwrap_or_else(|_| value.escape_ascii().to_string())
+            };
+            let field = self.0.field_by_tag(tag).map(|field| field.name.as_str());
+            let value_name = self.value(tag, &value);
+            if !LINE_SKIPS.contains(&tag) {
+                let value_name = value_name.map_or_else(String::new, |name| format!("({name})"));
+                line.push_str(&format!(
+                    " {}={value}{value_name}",
+                    field.map_or_else(|| tag.to_string(), str::to_owned)
+                ));
+            }
+            let value_name = value_name.map_or_else(String::new, |name| format!(" ({name})"));
+            fields.push(format!("{tag:>4} {}={value}{value_name}", field.unwrap_or_default()));
+        }
+        (title, line, fields)
+    }
+
+    /// The name of an enumerated field's value, if the dictionary has one.
+    fn value(&self, tag: u32, code: &str) -> Option<&str> {
+        let value = self.0.field_by_tag(tag)?.values.iter().find(|value| value.code == code)?;
+        value.name.as_deref().or(Some(value.description.as_str()).filter(|d| !d.is_empty()))
+    }
+}
+
 /// What `main` waits on: the session, the keyboard and the engine's log, in one queue.
 enum Event {
     LoggedOn,
     LoggedOut,
     Message(Message),
+    /// A message sent (`true`) or received, as framed on the wire.
+    Wire(bool, Vec<u8>),
     Key(KeyEvent),
     Log(String),
+}
+
+/// Hands every message the session sends and receives to `main`, from the engine's message log.
+#[derive(Debug)]
+struct Wire(mpsc::UnboundedSender<Event>);
+
+impl MessageLog for Wire {
+    fn inbound(&self, _session: Option<&SessionId>, frame: &[u8]) {
+        let _ = self.0.send(Event::Wire(false, frame.to_vec()));
+    }
+
+    fn outbound(&self, _session: Option<&SessionId>, frame: &[u8]) {
+        let _ = self.0.send(Event::Wire(true, frame.to_vec()));
+    }
 }
 
 /// Forwards engine callbacks to `main`.
@@ -878,6 +1132,33 @@ mod tests {
         let cancel = cancel_cl_ord_id(&order, 99);
         assert_eq!(cancel, "TZZZZZZN10000C99");
         assert!(cancel.len() <= 16 && cancel.bytes().all(|b| b.is_ascii_alphanumeric()), "{cancel}");
+    }
+
+    #[test]
+    fn messages_are_shown_with_field_and_value_names_and_no_passwords() {
+        let mut order = OrderSpec {
+            cl_ord_id: None,
+            symbol: "ACME".into(),
+            side: SideName::Buy,
+            qty: Decimal::from(100),
+            price: Some("85.10".parse().unwrap()),
+            ord_type: None,
+            time_in_force: None,
+            ex_destination: None,
+            account: None,
+            fields: BTreeMap::new(),
+        };
+        order.fields.insert(554, "hunter2".into());
+        let mut msg = order.new_order("T1", &Fields::new());
+        msg.set(34, "7");
+        let (title, line, fields) = Names::new().describe("out", &msg);
+        assert_eq!(title, "out #7 D NewOrderSingle");
+        assert!(line.starts_with("out #7 D NewOrderSingle ClOrdID=T1 "), "{line}");
+        assert!(line.contains(" Side=1(Buy) ") && line.contains(" Price=85.10 "), "{line}");
+        assert!(!line.contains("MsgSeqNum"), "{line}");
+        assert!(fields.contains(&"  54 Side=1 (Buy)".to_owned()), "{fields:?}");
+        assert!(fields.contains(&"  34 MsgSeqNum=7".to_owned()), "{fields:?}");
+        assert!(!line.contains("hunter2") && fields.iter().all(|field| !field.contains("hunter2")), "{fields:?}");
     }
 
     #[test]

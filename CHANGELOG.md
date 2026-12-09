@@ -10,6 +10,11 @@ Notable changes to the published crates.
   [PRICE]` or a JSON order; `o`, then the path of an orders file. `--fields FILE`, or `f` while it
   runs, adds the `TAG=VALUE` lines of a file to every order. `s` asks the venue for the selected
   order's state. With nothing piped to stdin it starts with no orders.
+- **Added:** `fix-tester` shows every message it sends and receives, Logon to Logout, fields named
+  from the FIX 4.2 dictionary (`54 Side=1 (Buy)`), in a pane below the log, one a line. Tab moves to
+  the pane, Enter shows the selected message a field a line, and `m` hides or shows Heartbeats.
+  With stdout piped it prints each message a field a line among the updates. Passwords are shown as
+  `***`.
 - **Added:** a `venue` example to try fix-tester on: a pretend FIX 4.2 venue that acknowledges each
   order, then fills it unless it's cancelled first. Orders for one quantity rest and for another are
   rejected (`--rest-qty`, `--reject-qty`).
