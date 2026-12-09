@@ -45,6 +45,11 @@ bug in a FIX engine can send a duplicate order or lose a fill.
 - **Pure Rust.** No `unsafe` in the engine. The only C and assembly are in AWS-LC (through `aws-lc-rs`),
   under the optional `tls` feature.
 
+<p align="center"><img src="https://raw.githubusercontent.com/jrogers/turbojet/main/docs/assets/fix-tester.gif" width="900" alt="fix-tester entering and cancelling orders against the venue example, and showing a message's fields"></p>
+
+The `fix-tester` example entering and cancelling orders against the `venue` example, below it,
+and showing a message's fields ([Examples](#examples)).
+
 | Crate | |
 |---|---|
 | [`turbojet`](https://github.com/jrogers/turbojet/tree/main/crates/turbojet) | The engine: codec, sessions, stores, acceptor and initiator, FIXP sessions, FAST (`fast` feature), message logs |
@@ -227,6 +232,9 @@ it, and takes `--help`.
 - `client`: an initiator for the gateway: logon, order, cancel, logout.
 - `ack` and `load`: an acceptor that answers each order and keeps nothing, and a load generator
   that reports round-trip latency percentiles at a fixed rate against any acceptor.
+- `fix-tester` and `venue`: an order-entry tester for a FIX 4.2 venue, in the terminal, that
+  enters and cancels orders and shows every message sent and received, and a pretend venue to try
+  it on, that acknowledges each order and fills it unless it's cancelled first.
 
 ## Benchmarks
 
