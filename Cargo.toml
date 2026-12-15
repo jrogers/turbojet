@@ -55,10 +55,10 @@ compact_str = { version = "0.10", default-features = false, features = ["std"] }
 # Compressing finished message log files (turbojet's `gzip` feature), without C code.
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
-metrics = "0.24"
+metrics = "0.25"
 # Only the HTTP /metrics listener: the default push-gateway client pulls in aws-lc-rs.
-metrics-exporter-prometheus = { version = "0.18", default-features = false, features = ["http-listener"] }
-metrics-util = { version = "0.20", default-features = false, features = ["debugging"] }
+metrics-exporter-prometheus = { version = "0.19", default-features = false, features = ["http-listener"] }
+metrics-util = { version = "0.21", default-features = false, features = ["debugging"] }
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
 roxmltree = "0.21"
 # The SQL stores (turbojet-sql); backends are its features.
