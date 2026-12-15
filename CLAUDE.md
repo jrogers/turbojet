@@ -89,7 +89,7 @@ on, so check with `--all-features` and `--no-default-features` at least.
   timelines, support commitments or fix commitments unless the maintainer says so. They name no
   commercial FIX engine vendors.
 - Expensive checks that aren't regressions (long fuzzing) stay off the per-push CI path. They run
-  in scheduled or manual workflows (`fuzz.yml`, nightly).
+  in scheduled or manual workflows (`fuzz.yml`, `simulate.yml`, `nightly.yml`).
 
 ## Releasing
 

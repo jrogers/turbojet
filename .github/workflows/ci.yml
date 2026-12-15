@@ -188,11 +188,9 @@ jobs:
       - run: scripts/fuzz-regressions.sh
 
   # The Python bindings (crates/turbojet-python), outside the workspace, built with maturin.
+  # Linux only: macOS takes 8-17 minutes, so it runs nightly (nightly.yml).
   python:
-    strategy:
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable

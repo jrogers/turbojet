@@ -1,0 +1,30 @@
+name: Nightly
+
+# Per-push checks too slow to run on every push: the Python bindings on macOS, which take 8-17
+# minutes there against about 3 on Linux (ci.yml runs those). Run it by hand to check a change.
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  python-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            crates/turbojet-python
+      - run: pipx install uv
+      - run: scripts/python.sh

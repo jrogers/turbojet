@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Shows how the latest nightly runs went and, for one that failed, fetches what it left behind
 # and prints the commands that replay it. Needs the GitHub CLI (`gh`), logged in.
-#   scripts/nightly.sh           # the latest scheduled Fuzz and Simulate runs
+#   scripts/nightly.sh           # the latest scheduled Fuzz, Simulate and Nightly runs
 #   scripts/nightly.sh RUN_ID    # one run, scheduled or not
 # Artifacts go to target/nightly/RUN_ID/. Replay at the run's commit (printed), since a change to
 # the simulator or a fuzz target can move what a seed or an input does.
@@ -51,7 +51,8 @@ report() {
         --json workflowName,conclusion,createdAt --jq '"\(.workflowName) \(.conclusion) \(.createdAt)"')
     echo "$workflow run $run ($created): ${conclusion:-in progress}"
     gh run view "$run" --json jobs --jq '.jobs[] | select(.conclusion == "failure") | "  failed: \(.name)"'
-    if [ "$conclusion" = failure ]; then
+    # Nightly's checks leave nothing to replay: its log says what failed.
+    if [ "$conclusion" = failure ] && [ "$workflow" != Nightly ]; then
         replay "$run" "$workflow"
     fi
 }
@@ -60,7 +61,7 @@ if [ $# -gt 0 ]; then
     report "$1"
     exit
 fi
-for workflow in Fuzz Simulate; do
+for workflow in Fuzz Simulate Nightly; do
     run=$(gh run list --workflow "$workflow" --event schedule --limit 1 --json databaseId --jq '.[0].databaseId // empty')
     if [ -n "$run" ]; then report "$run"; else echo "$workflow: no scheduled runs"; fi
 done
