@@ -2,6 +2,14 @@
 
 Notable changes to the published crates.
 
+## Unreleased
+
+### `turbojet`
+
+- **Changed:** `metrics` reports through metrics 0.25, from 0.24. Install a recorder built on 0.25
+  (`metrics-exporter-prometheus` 0.19, say): one on 0.24 gets none of turbojet's metrics, with no
+  error.
+
 ## 0.13.0 (2026-12-15)
 
 ### All crates
