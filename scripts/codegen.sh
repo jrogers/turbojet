@@ -22,6 +22,10 @@ cargo run --quiet --locked -p turbojet-codegen -- dictionaries/orchestra/Orchest
 cargo run --quiet --locked -p turbojet-codegen -- dictionaries/orchestra/OrchestraFIX50SP2.xml \
     --transport dictionaries/orchestra/FIXTSession.xml \
     --out crates/turbojet-fix/src/fix50sp2
+# FIX Latest has its own session messages, header and trailer: FIXT 1.1's, with the extension packs'
+# fields.
+cargo run --quiet --locked -p turbojet-codegen -- dictionaries/orchestra/OrchestraFIXLatest.xml \
+    --out crates/turbojet-fix/src/fixlatest
 # SBE codecs for turbojet's tests and benchmarks: SBE's example schema, B3's Binary Entrypoint, and
 # a schema exercising sinceVersion and big-endian.
 cargo run --quiet --locked -p turbojet-codegen -- sbe dictionaries/sbe/example-schema.xml --out crates/turbojet/tests/sbe/car.rs

@@ -23,6 +23,7 @@ fix44 = []
 fix50 = []
 fix50sp1 = []
 fix50sp2 = []
+fixlatest = []
 
 # The library has no unit tests or benchmarks. Without these, `--all-targets`, `cargo test` and
 # `cargo bench` compile all its versions a second time, at the same time, doubling the memory

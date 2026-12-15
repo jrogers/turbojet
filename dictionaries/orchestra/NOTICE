@@ -1,7 +1,7 @@
 FIX Orchestra files © FIX Protocol Limited, from
 https://github.com/FIXTradingCommunity/orchestrations at commit
 cd24169a2abd8daba7c360987c7a46ca11873a12, licensed under the Apache License, Version 2.0 (see
-LICENSE).
+LICENSE): OrchestraFIX42.xml, OrchestraFIX44.xml, OrchestraFIXLatest.xml and FIXTSession.xml.
 
 OrchestraFIX40.xml, OrchestraFIX41.xml, OrchestraFIX43.xml, OrchestraFIX50.xml, OrchestraFIX50SP1.xml and
 OrchestraFIX50SP2.xml are converted (by convert-unified.sh, with the FIX

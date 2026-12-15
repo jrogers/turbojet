@@ -3,7 +3,7 @@ and their names, repeating groups and messages) are taken from FIX Orchestra fil
 Protocol Limited (https://www.fixtrading.org), licensed under the Apache License, Version 2.0
 (see LICENSE):
 
-- fix42 and fix44: OrchestraFIX42.xml and OrchestraFIX44.xml, from
+- fix42, fix44 and fixlatest: OrchestraFIX42.xml, OrchestraFIX44.xml and OrchestraFIXLatest.xml, from
   https://github.com/FIXTradingCommunity/orchestrations at commit
   cd24169a2abd8daba7c360987c7a46ca11873a12.
 - fix40, fix41, fix43, fix50, fix50sp1 and fix50sp2: OrchestraFIX40.xml, OrchestraFIX41.xml,

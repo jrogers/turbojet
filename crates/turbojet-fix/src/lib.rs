@@ -166,3 +166,29 @@ pub mod fix50sp1;
 /// ```
 #[cfg(feature = "fix50sp2")]
 pub mod fix50sp2;
+
+/// FIX Latest (feature `fixlatest`), from the official Orchestra file (Extension Pack 312): FIX
+/// 5.0 SP2 with every extension pack since. Its file has its own session messages, header and
+/// trailer, FIXT 1.1's with the extension packs' fields; give the session BeginString `FIXT.1.1`
+/// and `ApplVerID::FixLatest`. It's about four times FIX 5.0 SP2's size and builds about as much
+/// slower, so an application that needs a few of its messages can generate just those with
+/// `turbojet-codegen OrchestraFIXLatest.xml --message NewOrderSingle`.
+///
+/// ```
+/// use turbojet::FixMessage;
+/// use turbojet::fields::{FromFix, UtcTimestamp};
+/// use turbojet_fix::fixlatest::{NewOrderSingle, NewOrderSingleRequired, OrdType, Parties, Side};
+///
+/// let now = UtcTimestamp::from_fix("20260928-12:00:00.000").unwrap();
+/// let mut order = NewOrderSingle::new(NewOrderSingleRequired {
+///     cl_ord_id: "ORD1".into(),
+///     side: Side::Buy.into(),
+///     transact_time: now,
+///     ord_type: OrdType::Market.into(),
+/// });
+/// order.symbol = Some("AAPL".into());
+/// order.party_ids.push(Parties::new("FIRM"));
+/// assert_eq!(order.to_message().parse::<NewOrderSingle>().unwrap(), order);
+/// ```
+#[cfg(feature = "fixlatest")]
+pub mod fixlatest;

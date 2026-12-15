@@ -9,7 +9,8 @@
     feature = "fix44",
     feature = "fix50",
     feature = "fix50sp1",
-    feature = "fix50sp2"
+    feature = "fix50sp2",
+    feature = "fixlatest"
 ))]
 
 use std::path::Path;
@@ -203,6 +204,25 @@ fn fix50sp2_messages_pass_over_fixt() {
     order.party_ids.push(Parties::new("FIRM"));
     // FIXT's header field ApplVerID(1128) is the transport's, not the body's.
     validator.validate(&order.to_message().with(1128, "9")).unwrap();
+}
+
+#[test]
+#[cfg(feature = "fixlatest")]
+fn fixlatest_messages_pass_over_its_own_header() {
+    use turbojet_fix::fixlatest::*;
+    let dict = dictionary("OrchestraFIXLatest.xml");
+    let validator = Validator::new(&dict);
+    let mut order = NewOrderSingle::new(NewOrderSingleRequired {
+        cl_ord_id: "ORD1".into(),
+        side: Side::Buy.into(),
+        transact_time: time(),
+        ord_type: OrdType::Limit.into(),
+    });
+    order.symbol = Some("AAPL".into());
+    order.order_qty = Some(100.into());
+    order.party_ids.push(Parties::new("FIRM"));
+    // ApplVerID(1128) 10 is FIX Latest, in its own header.
+    validator.validate(&order.to_message().with(1128, "10")).unwrap();
 }
 
 #[test]

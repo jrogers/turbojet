@@ -1,11 +1,12 @@
 # FIX Orchestra files
 
-The official machine-readable FIX 4.2, FIX 4.4 and FIXT 1.1 repositories (FIX Orchestra format) from the
+The official machine-readable FIX 4.2, FIX 4.4, FIX Latest and FIXT 1.1 repositories (FIX Orchestra format) from the
 `FIX Standard` directory of
 [FIXTradingCommunity/orchestrations](https://github.com/FIXTradingCommunity/orchestrations),
 downloaded by `fetch.sh` at the commit pinned there
 (`cd24169a2abd8daba7c360987c7a46ca11873a12`). `OrchestraFIX42.xml` is FIX 4.2 as of Extension
-Pack 310, `OrchestraFIX44.xml` is FIX 4.4 as of Extension Pack 311, and `FIXTSession.xml` is the
+Pack 310, `OrchestraFIX44.xml` is FIX 4.4 as of Extension Pack 311, `OrchestraFIXLatest.xml` is
+FIX Latest (FIX 5.0 SP2 with every extension pack since) as of Extension Pack 312, and `FIXTSession.xml` is the
 FIXT 1.1 session protocol (as of Extension Pack 247), which FIX 5.0 SP2 runs over.
 
 The orchestrations repository has no FIX 4.0, 4.1, 4.3, 5.0, 5.0 SP1 or 5.0 SP2 file, so
