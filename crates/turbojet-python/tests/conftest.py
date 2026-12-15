@@ -19,7 +19,13 @@ def free_port():
 
 @pytest.fixture(scope="session")
 def gateway_binary():
-    subprocess.run(["cargo", "build", "-q", "--example", "gateway", "--all-features"], cwd=ROOT, check=True)
+    # The example's own features only: --all-features builds every FIX version, FIX Latest's too,
+    # which a 7 GB macOS runner can't fit.
+    subprocess.run(
+        ["cargo", "build", "-q", "-p", "turbojet", "--example", "gateway", "--features", "tls,metrics,tz,gzip"],
+        cwd=ROOT,
+        check=True,
+    )
     return ROOT / "target" / "debug" / "examples" / "gateway"
 
 
