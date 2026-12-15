@@ -12,7 +12,7 @@ updates:
       actions:
         patterns: ["*"]
     ignore:
-      # Its refs name toolchains, not releases: @1.89 is the minimum supported Rust, raised on
+      # Its refs name toolchains, not releases: @1.94 is the minimum supported Rust, raised on
       # purpose, and @stable and @nightly move by themselves.
       - dependency-name: dtolnay/rust-toolchain
 

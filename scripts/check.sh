@@ -6,7 +6,7 @@
 # jobs:
 #   scripts/check.sh            # what most changes need
 #   scripts/check.sh --interop  # also the interop tests (needs a JDK 21+ and .NET 10)
-#   scripts/check.sh --msrv     # also the tests on the minimum supported Rust (rustup toolchain 1.89)
+#   scripts/check.sh --msrv     # also the tests on the minimum supported Rust (rustup toolchain 1.94)
 #   scripts/check.sh --python   # also the Python bindings (needs uv)
 #   scripts/check.sh --postgres # also the SQL stores on PostgreSQL, at TURBOJET_POSTGRES_URL (a
 #                               # database the tests may clear)
@@ -147,7 +147,7 @@ if $postgres; then
 fi
 if $msrv; then
     step msrv
-    cargo +1.89 test --workspace --all-features --locked --quiet
+    cargo +1.94 test --workspace --all-features --locked --quiet
 fi
 # Record a clean tree's commit as checked, for scripts/merge.sh.
 [ -z "$(git status --porcelain)" ] && git rev-parse HEAD >>"$common/checked-commits"

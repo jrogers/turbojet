@@ -2,6 +2,12 @@
 
 Notable changes to the published crates.
 
+## Unreleased
+
+### All crates
+
+- **Changed:** every crate needs Rust 1.94 or later, up from 1.89, for sqlx 0.9 in `turbojet-sql`.
+
 ## 0.12.4 (2026-12-15)
 
 ### `turbojet-fix`

@@ -967,7 +967,7 @@ invariants, and tests that look for bugs rather than confirm what already works.
   in start order, each shorter than the look-back that finds it; a compiled dictionary's members
   are all known fields, and checking a group always moves on. Further checks go where they state
   something a reader relies on, not to reach a count.
-- **CI** on every push: clippy and tests for each feature combination, the 1.89 minimum Rust
+- **CI** on every push: clippy and tests for each feature combination, the 1.94 minimum Rust
   version, `cargo fmt --check`, rustdoc with warnings as errors, a compile check of the
   benchmarks, a check that the generated crates match their dictionaries, and a check that the
   fuzz targets build and pass the inputs that once found bugs.

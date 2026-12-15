@@ -8,7 +8,7 @@
       "Bash(cargo check *)",
       "Bash(cargo doc *)",
       "Bash(cargo fmt --all --check)",
-      "Bash(cargo +1.89 test *)",
+      "Bash(cargo +1.94 test *)",
       "Bash(scripts/check.sh)",
       "Bash(scripts/check.sh *)",
       "Bash(rustup toolchain list)",
