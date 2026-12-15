@@ -2,7 +2,7 @@
 
 use std::io;
 
-use sqlx::{AnyConnection, AnyPool, Executor};
+use sqlx::{AnyConnection, AnyPool, AssertSqlSafe, Executor};
 
 use crate::Backend;
 use crate::log::database;
@@ -170,7 +170,7 @@ async fn rebuild_sqlite(connection: &mut AnyConnection) -> io::Result<()> {
         ("dropping the old turbojet_sessions", "DROP TABLE turbojet_sessions".into()),
         ("renaming the new turbojet_sessions", "ALTER TABLE turbojet_sessions_new RENAME TO turbojet_sessions".into()),
     ] {
-        connection.execute(sql.as_str()).await.map_err(database(step))?;
+        connection.execute(AssertSqlSafe(sql)).await.map_err(database(step))?;
     }
     let broken: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pragma_foreign_key_check")
         .fetch_one(&mut *connection)
@@ -215,7 +215,7 @@ async fn add_extra_postgres(pool: &AnyPool) -> io::Result<()> {
                 .into(),
         ),
     ] {
-        tx.execute(sql.as_str()).await.map_err(database(step))?;
+        tx.execute(AssertSqlSafe(sql)).await.map_err(database(step))?;
     }
     tx.commit().await.map_err(database("committing the migration"))
 }

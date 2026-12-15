@@ -216,6 +216,8 @@ impl Backend {
 
     /// The database's time, in milliseconds since the Unix epoch, as SQL: what leases are timed
     /// by, so that gateways' clocks needn't agree.
+    // Spliced into queries, which sqlx 0.9 takes as audited (`AssertSqlSafe`): a constant, as is
+    // everything else this crate formats into SQL apart from placeholders' numbers.
     fn now(self) -> &'static str {
         match self {
             // julianday rather than unixepoch('subsec'), which needs SQLite 3.42.

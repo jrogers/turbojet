@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use sqlx::any::{AnyArguments, AnyRow};
 use sqlx::query::Query;
-use sqlx::{Any, Row};
+use sqlx::{Any, AssertSqlSafe, Row};
 use tracing::{debug, info, warn};
 use turbojet::fields::{FromFix, ToFix, UtcTimestamp};
 use turbojet::store::{Commit, Fetched, Job, Marks, SentMessages, SessionId, StoredSession};
@@ -49,7 +49,7 @@ pub async fn open(shared: Arc<Shared>, id: SessionId) -> io::Result<Box<dyn Stor
          WHERE begin_string = $1 AND sender_comp_id = $2 AND target_comp_id = $3 AND extra = $4
            AND (lease_holder IS NULL OR lease_until < {now} OR lease_holder = $5)"
     );
-    let taken = sqlx::query(&take)
+    let taken = sqlx::query(AssertSqlSafe(take))
         .bind(&id.begin_string)
         .bind(&id.sender_comp_id)
         .bind(&id.target_comp_id)
@@ -66,7 +66,7 @@ pub async fn open(shared: Arc<Shared>, id: SessionId) -> io::Result<Box<dyn Stor
          FROM turbojet_sessions
          WHERE begin_string = $1 AND sender_comp_id = $2 AND target_comp_id = $3 AND extra = $4"
     );
-    let row = sqlx::query(&read)
+    let row = sqlx::query(AssertSqlSafe(read))
         .bind(&id.begin_string)
         .bind(&id.sender_comp_id)
         .bind(&id.target_comp_id)
@@ -373,7 +373,7 @@ impl Committing {
              RETURNING stored_bytes",
             shared.backend.now()
         );
-        let row = sqlx::query(&commit)
+        let row = sqlx::query(AssertSqlSafe(commit))
             .bind(key)
             .bind(&token)
             .bind(signed(state.next_outgoing)?)
@@ -403,7 +403,7 @@ impl Committing {
         }
         for chunk in changes.messages.chunks(ROWS_PER_INSERT) {
             let sql = insert_sql(chunk.len());
-            insert_messages(&sql, chunk, key).execute(&mut *tx).await.map_err(database("storing messages"))?;
+            insert_messages(sql, chunk, key).execute(&mut *tx).await.map_err(database("storing messages"))?;
         }
         let max = shared.config.max_session_bytes;
         let evicted = if u64::try_from(stored_bytes).is_ok_and(|stored| stored > max) {
@@ -437,8 +437,8 @@ fn insert_sql(rows: usize) -> String {
 }
 
 /// `sql`, from [`insert_sql`], with `messages` of session `key` bound.
-fn insert_messages<'q>(sql: &'q str, messages: &'q [(u64, Vec<u8>)], key: i64) -> Query<'q, Any, AnyArguments<'q>> {
-    let mut query = sqlx::query(sql);
+fn insert_messages(sql: String, messages: &[(u64, Vec<u8>)], key: i64) -> Query<'_, Any, AnyArguments> {
+    let mut query = sqlx::query(AssertSqlSafe(sql));
     for (seq, msg) in messages {
         // In range: sequence numbers are below 2^63, as are message sizes.
         let seq = i64::try_from(*seq).unwrap_or(i64::MAX);

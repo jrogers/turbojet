@@ -205,7 +205,7 @@ async fn an_old_database_migrates(database: &Database, postgres: bool, keyed: bo
          VALUES ('FIX.4.4', 'GATEWAY', 'A', 5, 7)"
             .to_owned(),
     ] {
-        sqlx::query(&sql).execute(&pool).await.unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(sql)).execute(&pool).await.unwrap();
     }
     let body = app_message(2);
     sqlx::query("INSERT INTO turbojet_messages (session, seq, size, body) SELECT id, 2, $1, $2 FROM turbojet_sessions")

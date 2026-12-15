@@ -8,6 +8,17 @@ Notable changes to the published crates.
 
 - **Changed:** every crate needs Rust 1.94 or later, up from 1.89, for sqlx 0.9 in `turbojet-sql`.
 
+### `turbojet-sql`
+
+- **Changed:** on sqlx 0.9, from 0.8. An application that uses sqlx itself alongside it moves to
+  0.9 too.
+- **Changed:** `tls` is on aws-lc-rs, not ring, as `turbojet`'s has been since 0.12.1, still
+  trusting the operating system's certificate store. sqlx 0.8's aws-lc-rs option trusted a bundled
+  root store instead.
+- **Fixed:** `sqlite` needs libsqlite3-sys 0.39 or later, whose bundled SQLite fixes
+  RUSTSEC-2026-0459 (uninitialized memory from a database whose `-wal` file was crafted with
+  another page size). sqlx 0.8 couldn't take it.
+
 ## 0.12.4 (2026-12-15)
 
 ### `turbojet-fix`

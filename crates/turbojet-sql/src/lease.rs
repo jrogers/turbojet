@@ -5,7 +5,7 @@ use std::io;
 use std::sync::Arc;
 use std::time::Duration;
 
-use sqlx::Row;
+use sqlx::{AssertSqlSafe, Row};
 use turbojet::store::Job;
 use turbojet_replica::Lease;
 
@@ -57,7 +57,7 @@ impl Lease for SqlLease {
                 "UPDATE turbojet_leases SET holder = $2, epoch = epoch + 1, lease_until = {now} + $3
                  WHERE name = $1 AND (holder IS NULL OR lease_until < {now} OR holder = $2)"
             );
-            let taken = sqlx::query(&take)
+            let taken = sqlx::query(AssertSqlSafe(take))
                 .bind(name)
                 .bind(holder)
                 .bind(millis(*duration))
@@ -66,7 +66,11 @@ impl Lease for SqlLease {
                 .map_err(database("taking a lease"))?;
             let read =
                 format!("SELECT holder, epoch, lease_until - {now} AS lease_left FROM turbojet_leases WHERE name = $1");
-            let row = sqlx::query(&read).bind(name).fetch_one(&mut *tx).await.map_err(database("reading a lease"))?;
+            let row = sqlx::query(AssertSqlSafe(read))
+                .bind(name)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(database("reading a lease"))?;
             if taken.rows_affected() == 0 {
                 let holder: Option<String> = row.try_get("holder").map_err(database("reading a lease"))?;
                 let left: Option<i64> = row.try_get("lease_left").map_err(database("reading a lease"))?;
@@ -90,7 +94,7 @@ impl Lease for SqlLease {
                 "UPDATE turbojet_leases SET lease_until = {} + $3 WHERE name = $1 AND holder = $2 AND epoch = $4",
                 shared.backend.now()
             );
-            let renewed = sqlx::query(&renew)
+            let renewed = sqlx::query(AssertSqlSafe(renew))
                 .bind(name)
                 .bind(&shared.config.holder)
                 .bind(millis(*duration))

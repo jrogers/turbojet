@@ -21,20 +21,22 @@ tokio.workspace = true
 tracing.workspace = true
 turbojet.workspace = true
 turbojet-replica = { workspace = true, optional = true }
+# Not used directly: a floor under sqlx's, whose bundled SQLite before 0.39 has RUSTSEC-2026-0459;
+# the ceiling is sqlx-sqlite's own.
+libsqlite3-sys = { version = ">=0.39, <0.41", default-features = false, optional = true }
 
 [features]
 default = ["sqlite"]
 # SQLite, bundled: a file per gateway, or one shared by gateways on one host.
-sqlite = ["sqlx/sqlite"]
+sqlite = ["sqlx/sqlite-bundled", "dep:libsqlite3-sys"]
 # PostgreSQL.
 postgres = ["sqlx/postgres"]
 # SqlLease: a lease on a whole instance for turbojet-replica, deciding which of an active and its
 # standby runs the sessions.
 replica = ["dep:turbojet-replica"]
-# TLS for PostgreSQL connections (rustls with the ring crypto provider), trusting the operating
-# system's certificate store.
-# Still ring: sqlx 0.8's aws-lc-rs option trusts webpki-roots' bundle instead of the system's store.
-tls = ["sqlx/tls-rustls-ring-native-roots"]
+# TLS for PostgreSQL connections (rustls with the aws-lc-rs crypto provider, as turbojet's `tls`),
+# trusting the operating system's certificate store.
+tls = ["sqlx/tls-rustls-aws-lc-rs-native-roots"]
 
 [dev-dependencies]
 criterion.workspace = true

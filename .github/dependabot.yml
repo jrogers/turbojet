@@ -29,8 +29,5 @@ updates:
       cargo:
         patterns: ["*"]
     ignore:
-      # 0.9 needs Rust 1.94; the minimum supported is 1.89.
-      - dependency-name: sqlx
-        versions: [">=0.9"]
       # Pinned exactly in Cargo.toml (the pkcs12 feature); upgraded on purpose.
       - dependency-name: p12-keystore
