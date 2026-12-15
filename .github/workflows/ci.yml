@@ -218,4 +218,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo bench --workspace --all-features --no-run --locked
+      # The crates with benchmarks, not --workspace: that would turn on every FIX version of
+      # turbojet-fix, FIX Latest's too, which no benchmark uses and whose build with one codegen
+      # unit and fat LTO can starve a runner's memory.
+      - run: cargo bench -p turbojet -p turbojet-replica -p turbojet-sql --all-features --no-run --locked
