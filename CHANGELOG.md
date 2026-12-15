@@ -2,7 +2,7 @@
 
 Notable changes to the published crates.
 
-## Unreleased
+## 0.13.0 (2026-12-15)
 
 ### All crates
 
