@@ -8,7 +8,7 @@ or sends through the session.
 ## Dependencies
 
 Typed application messages come from `turbojet-fix`, with a feature per FIX version: `fix40`,
-`fix41`, `fix42`, `fix43`, `fix44`, `fix50`, `fix50sp1` and `fix50sp2`. The engine runs on
+`fix41`, `fix42`, `fix43`, `fix44`, `fix50`, `fix50sp1`, `fix50sp2` and `fixlatest`. The engine runs on
 [tokio](https://docs.rs/tokio) and reports through [tracing](https://docs.rs/tracing):
 
 ```toml

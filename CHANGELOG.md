@@ -2,6 +2,16 @@
 
 Notable changes to the published crates.
 
+## Unreleased
+
+### `turbojet-fix`
+
+- **Added:** FIX Latest, feature `fixlatest`: the official Orchestra file as of Extension Pack 312,
+  FIX 5.0 SP2 with every extension pack since, with its own FIXT 1.1 header and session messages.
+  Give the session BeginString `FIXT.1.1` and `ApplVerID::FixLatest`. It's about four times FIX
+  5.0 SP2's size and takes about as much longer to build; `turbojet-codegen --message` generates
+  just the messages an application uses.
+
 ## 0.12.3 (2026-12-15)
 
 ### `turbojet`

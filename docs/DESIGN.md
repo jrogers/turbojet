@@ -714,14 +714,14 @@ depends on `turbojet`. Rebuilding the engine's tests after an edit to it now tak
   747 ns after against 739, 742 and 755 ns before; `build ExecutionReport` 174 to 177 ns against
   169 to 174 ns.
 
-The Orchestra files for FIX 4.2, 4.4 and FIXT 1.1 are vendored in `dictionaries/orchestra`
+The Orchestra files for FIX 4.2, 4.4, FIX Latest and FIXT 1.1 are vendored in `dictionaries/orchestra`
 (Apache-2.0, © FIX Protocol Limited), with FIX 4.0, 4.1, 4.3, 5.0, 5.0 SP1 and 5.0 SP2 converted from the FIX
 Unified Repository by the FIX Trading Community's own stylesheet (`convert-unified.sh`, then
 `repair-unified.py` for what the stylesheet gets wrong: FIX 4.0 and 4.1's datatype names, where
 `char` is a string, `time` a timestamp and `date` a date; repetition FIX 4.0 gives only in prose;
 FIX 4.3's inline groups); each version is generated into its own module of `turbojet-fix` (`fix40`,
 `fix41`, `fix42`, `fix43`, `fix44`, `fix50`, `fix50sp1`, `fix50sp2`, the last three over FIXT
-1.1's header), and CI checks they match. Each module is behind a feature of its name, none on by default, so an application
+1.1's header, and `fixlatest`, whose file has its own FIXT header), and CI checks they match. Each module is behind a feature of its name, none on by default, so an application
 compiles only the versions it uses. They were six crates until 2026-10-16; one crate means one to
 publish and document, and a new version is a feature rather than a crate. Built alone, a version
 takes as long either way (clean debug builds on an 8-core M3: FIX 4.4 13.0 s as a crate and 12.9
@@ -737,6 +737,19 @@ only those, and since groups and enums were already planned from what the genera
 reach, it leaves out the rest with no further pruning. For FIX Latest (EP312), whose whole
 dictionary builds in 104 s debug and 23 minutes release (clean, M3, 2026-10-16), five order
 messages built in 18 s and 279 s before the owned-slot change above.
+
+FIX Latest (`fixlatest`, EP312, added 2026-12-15) is the largest module: 192,000 generated lines
+against FIX 5.0 SP2's 55,000. Built alone, clean, on an Apple M3:
+
+| | debug | release | bench (1 codegen unit, fat LTO) |
+|---|---|---|---|
+| FIX 5.0 SP2 | 18 s, 2.8 GB | 39 s, 3.4 GB | 56 s, 3.0 GB |
+| FIX Latest | 67 s, 8.2 GB | 174 s, 8.3 GB | 262 s, 8.8 GB |
+
+It waited on build time from 2026-10-17, when the whole of it took 98 s debug and 207 s release:
+the workspace's own builds turn every feature on, so CI pays for it in each `--all-features` job.
+With it, `turbojet-fix` under `--all-features` peaks at 11.6 GB in `scripts/check.sh`, within the
+16 GB of CI's runners. The fuzz crate leaves it out; its build already fills a runner.
 `turbojet-fix`'s library builds once even under `--all-targets`, `cargo test` and `cargo bench`
 (`[lib] test = false, bench = false`, as it has no unit tests): compiled twice at once, as
 before, every version took about 7 GB each, and CI's runners were shut down mid-build at eight.

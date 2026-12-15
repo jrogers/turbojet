@@ -70,7 +70,7 @@ measured in [DESIGN.md](https://github.com/jrogers/turbojet/blob/main/docs/DESIG
 Implement `Application` for your business logic; the engine owns the session layer (logon,
 sequence numbers, gap detection and resend, heartbeats and TestRequests, logout, persistence).
 Typed application messages come from `turbojet-fix`, with a feature per FIX version: `fix40`,
-`fix41`, `fix42`, `fix43`, `fix44`, `fix50`, `fix50sp1` and `fix50sp2`.
+`fix41`, `fix42`, `fix43`, `fix44`, `fix50`, `fix50sp1`, `fix50sp2` and `fixlatest`.
 
 Here both roles run in one program
 ([`examples/quickstart.rs`](https://github.com/jrogers/turbojet/blob/main/crates/turbojet/examples/quickstart.rs),
