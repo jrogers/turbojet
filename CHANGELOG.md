@@ -13,6 +13,10 @@ Notable changes to the published crates.
   handle keeps its session's queues until a session connects or disconnects. 2 to 4% more orders
   a second with 1 to 4 sessions sending at once on an Apple M4 Pro.
 - The session builds an inbound message's MsgType once rather than in three places.
+- A session encodes its SenderCompID and TargetCompID once, at logon, rather than for each
+  message it sends, and a connection takes the session's output by swapping buffers rather than
+  copying when it can. 1.5% less time from order to ack on an Apple M4 Pro, and 1 to 5% more
+  orders a second with 1,000 in flight over localhost TCP.
 
 ### `turbojet-message`
 

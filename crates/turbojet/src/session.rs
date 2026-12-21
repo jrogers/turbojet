@@ -485,6 +485,8 @@ struct Peer {
     log: Box<dyn StoredSession>,
     heartbeat: Duration,
     metrics: SessionMetrics,
+    /// SenderCompID(49) and TargetCompID(56), encoded, as every message sent carries them.
+    comp_ids: String,
 }
 
 /// What an acceptor needs from a well-formed Logon. Whether its HeartBtInt and
@@ -2073,7 +2075,8 @@ impl Session {
         let metrics = SessionMetrics::new(&id, latency);
         assert!(self.peer.is_none(), "the session is bound once");
         let handle = self.registry.handle(id.clone());
-        self.peer = Some(Peer { id, handle, log, heartbeat, metrics });
+        let comp_ids = format!("49={}\x0156={}\x01", self.config.sender_comp_id, id.target_comp_id);
+        self.peer = Some(Peer { id, handle, log, heartbeat, metrics, comp_ids });
         if let Err(e) = self.start_period() {
             return self.storage_failed(e, now);
         }
@@ -3450,9 +3453,9 @@ impl Session {
         // The header after BodyLength; reused so that it doesn't allocate.
         let mut header = std::mem::take(&mut self.header);
         header.clear();
-        field(&mut header, "35=", body.msg_type());
-        field(&mut header, "49=", self.config.sender_comp_id.as_str());
-        field(&mut header, "56=", self.peer().id.target_comp_id.as_str());
+        // As it is: a `MsgType` would only be written back as its code.
+        field(&mut header, "35=", body.get(tags::MSG_TYPE).unwrap_or_default());
+        header.push_str(&self.peer().comp_ids);
         // The session's SubIDs and LocationIDs, but not where the sender set its own (a trader's
         // SenderSubID, say), which is kept below with the other header fields it set.
         for (tag, prefix, value) in self.stamped_ids() {

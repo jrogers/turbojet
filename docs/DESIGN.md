@@ -1160,6 +1160,17 @@ save 10 ns of the 134 (measured with `from_utf8_unchecked`, 2026-12-20). The del
 prove a frame ASCII at almost no cost, but a `String` takes it only after a check of its own or
 through `unsafe`, so it stays.
 
+Every message sent starts with SenderCompID(49) and TargetCompID(56), so a session encodes the two
+once, at logon, and copies them into each header; MsgType(35) is copied as the body holds it rather
+than parsed into a `MsgType` and written back. Order → ack went from 573 to 575 ns to 564 to 566 ns
+(Apple M4 Pro, 2026-12-20, three rounds run alternately, load average about 2). The connection
+driver, which copied the session's output into its own buffer after each call, now swaps the two
+when its buffer is empty and all the output is committed, as it is after most calls. With 1,000
+orders in flight over localhost TCP, the swap alone kept each round at 882 to 886 µs, where `main`
+took 886 µs or 920 to 928 µs, and the two together took 871 to 875 µs. The session's reads of the
+store's next incoming sequence number, a relaxed atomic load behind a `dyn` call, didn't reach
+0.4% of a wire-to-wire profile, so the session doesn't keep its own copy.
+
 Writing an integer's digits into a stack buffer and appending them in one go, to save the copy
 per group that FAST's profile shows, is slower (2026-10-15, an M3, criterion medians, the same code
 rerun within 5% of its first run). Against 172 ns to build an ExecutionReport and 1.75 µs to
@@ -1665,7 +1676,7 @@ how the compiler happens to partition the crate.
 | Typed parse FIX 4.4 NewOrderSingle with nested groups (363 B): borrowed / reading every entry / owned | 85 ns / 557 ns / 470 ns | |
 | Typed build ExecutionReport | 146 ns | |
 | Format a timestamp (same second / new second) | 6.3 ns / 16 ns | |
-| Session: order → ack, no I/O, encoded reply (memory store) | 573 ns | 1.75M msg/s |
+| Session: order → ack, no I/O, encoded reply (memory store) | 565 ns | 1.77M msg/s |
 | Session: order → ack, wire to wire (decode + session, which encodes) | 718 ns | 1.39M msg/s |
 | Session: an initiator taking in an ExecutionReport, wire to `on_message` | 296 ns | 3.38M msg/s |
 | Store a sent message and commit it: memory / disk / disk + fsync | 12 ns / 1.5 µs / 3.9 ms | |
@@ -1757,7 +1768,8 @@ bytes; ClOrdID, Symbol and Account here are kept inline.
 
 [Current numbers](#current-numbers) has the latest. On 2026-12-20 the decode, typed build and session
 rows were measured alternately with `main` at 838c58c, two rounds each, with a load average of about
-2 (see [Parsing and encoding](#parsing-and-encoding)): before the tag filter, decoding took 160 /
+2 (see [Parsing and encoding](#parsing-and-encoding)): order → ack took 573 ns before the
+encoded CompIDs, the same day. Before the tag filter, decoding took 160 /
 133 ns, building an ExecutionReport 142 ns, order → ack 598 to 603 ns, wire to wire 751 to 755 ns
 and the initiator 310 to 314 ns, against the table's 601, 752 and 305 ns from 2026-12-03.
 
