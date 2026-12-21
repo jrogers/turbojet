@@ -1142,6 +1142,24 @@ ExecutionReport encodes in 54 ns against 122 ns. Building a typed message spent 
 its time appending digits a character at a time; integers and decimals are now appended up to
 three digits at a time from a table, 164 ns to 156 ns for an ExecutionReport.
 
+A lookup of a tag a message doesn't hold used to scan every field, and the session makes several
+on each message: PossDupFlag(43) on every one received, PossResend(97) and ApplVerID(1128) on
+every one sent. A `Message` now keeps a bit for each tag modulo 128, set as a field is added and
+cleared only with the message, so a clear bit answers at once and a set bit, for a tag held or
+one sharing its bit, still scans. It costs 16 bytes a message and an OR for each field added:
+decoding into a reused message went from 132 to 134 ns and into a new one from 160 to 164 ns,
+and building a typed ExecutionReport from 142 to 146 ns (Apple M4 Pro, 2026-12-20, criterion
+medians, run alternately with `main`, load average about 2). The session gains more: order → ack
+598 to 572 ns, wire to wire 754 to 718 ns, the initiator taking in a report 312 to 296 ns.
+Decoding notes the tags in a local and stores them once, which took its cost from 6 ns to 2;
+building through `push` updates the message each time. Passing the inbound MsgType down rather
+than building it again in three places, measured alone, moved the session rows by -3 to +1%.
+
+Skipping the frame's UTF-8 check, which the decoder makes once before splitting the fields, would
+save 10 ns of the 134 (measured with `from_utf8_unchecked`, 2026-12-20). The delimiter scan could
+prove a frame ASCII at almost no cost, but a `String` takes it only after a check of its own or
+through `unsafe`, so it stays.
+
 Writing an integer's digits into a stack buffer and appending them in one go, to save the copy
 per group that FAST's profile shows, is slower (2026-10-15, an M3, criterion medians, the same code
 rerun within 5% of its first run). Against 172 ns to build an ExecutionReport and 1.75 µs to
@@ -1639,17 +1657,17 @@ how the compiler happens to partition the crate.
 
 | Benchmark | Time | Rate |
 |---|---|---|
-| Decode NewOrderSingle (169 B): into a new message / a reused one | 160 ns / 133 ns | 1,006 / 1,215 MiB/s |
+| Decode NewOrderSingle (169 B): into a new message / a reused one | 164 ns / 134 ns | 983 / 1,203 MiB/s |
 | Encode NewOrderSingle (169 B) | 40 ns | 3.9 GiB/s |
 | Encode ExecutionReport (209 B) | 46 ns | 4.2 GiB/s |
 | Typed parse NewOrderSingle, borrowed (no groups / with 3 allocations) | 25 ns / 41 ns | |
 | Typed parse NewOrderSingle, owned (no groups / with 3 allocations) | 112 ns / 176 ns | |
 | Typed parse FIX 4.4 NewOrderSingle with nested groups (363 B): borrowed / reading every entry / owned | 85 ns / 557 ns / 470 ns | |
-| Typed build ExecutionReport | 142 ns | |
+| Typed build ExecutionReport | 146 ns | |
 | Format a timestamp (same second / new second) | 6.3 ns / 16 ns | |
-| Session: order → ack, no I/O, encoded reply (memory store) | 601 ns | 1.66M msg/s |
-| Session: order → ack, wire to wire (decode + session, which encodes) | 752 ns | 1.33M msg/s |
-| Session: an initiator taking in an ExecutionReport, wire to `on_message` | 305 ns | 3.28M msg/s |
+| Session: order → ack, no I/O, encoded reply (memory store) | 573 ns | 1.75M msg/s |
+| Session: order → ack, wire to wire (decode + session, which encodes) | 718 ns | 1.39M msg/s |
+| Session: an initiator taking in an ExecutionReport, wire to `on_message` | 296 ns | 3.38M msg/s |
 | Store a sent message and commit it: memory / disk / disk + fsync | 12 ns / 1.5 µs / 3.9 ms | |
 | Store a sent message, 100 per commit: disk / disk + fsync | 37 ns / 39 µs | |
 | Store a sent message and commit it: SQLite / SQLite synced / PostgreSQL | 66 µs / 4.1 ms / 184 µs | |
@@ -1683,7 +1701,8 @@ Entrypoint schema; the FIXP rows carry its orders under FIXP 1.0 with recoverabl
 storing in memory. The FAST rows use the FAST specification's own incremental refresh template,
 each message following the one before. The SQL rows used PostgreSQL 18 on the same machine over
 TCP, and SQLite synced is `synchronous = FULL` with `fullfsync`, as `DiskStorage`'s fsync is. Rows
-were measured 2026-11-13, the timestamp and session rows 2026-12-03;
+were measured 2026-11-13, the timestamp rows 2026-12-03, the decode, typed build and session rows
+2026-12-20;
 [Measurement history](#measurement-history) says what each was before.
 
 `tests/allocations.rs` counts heap allocations per order → ack, wire to wire, by stage, and fails if any stage's
@@ -1736,7 +1755,13 @@ bytes; ClOrdID, Symbol and Account here are kept inline.
 
 ### Measurement history
 
-[Current numbers](#current-numbers) has the latest. Every row but the SQL rows and the resend steps
+[Current numbers](#current-numbers) has the latest. On 2026-12-20 the decode, typed build and session
+rows were measured alternately with `main` at 838c58c, two rounds each, with a load average of about
+2 (see [Parsing and encoding](#parsing-and-encoding)): before the tag filter, decoding took 160 /
+133 ns, building an ExecutionReport 142 ns, order → ack 598 to 603 ns, wire to wire 751 to 755 ns
+and the initiator 310 to 314 ns, against the table's 601, 752 and 305 ns from 2026-12-03.
+
+Every row but the SQL rows and the resend steps
 was re-measured 2026-12-03 on the same machine, on `main` at 6d090f7; only the timestamp and session
 rows moved, so only they changed. On 2026-11-13: timestamps 9.0 / 27 ns, the session 628 ns and
 782 ns wire to wire, and the initiator taking in a report 317 ns. The switch to jiff made formatting

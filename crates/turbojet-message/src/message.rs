@@ -291,8 +291,36 @@ pub struct Message {
     /// `tag=value<SOH>` segments. May contain stale segments left behind by [`Message::set`].
     buf: String,
     fields: Vec<Field>,
+    /// Which tags `fields` may hold, so a lookup of one it doesn't hold needn't scan them all.
+    tags: TagFilter,
     /// What few messages have, boxed to keep the rest small: they're moved around a lot.
     rare: Option<Box<Rare>>,
+}
+
+/// A bit for each tag modulo 128, set as a field with the tag is added and cleared only with the
+/// message: a clear bit means no field has the tag, a set bit only that one may. The session
+/// looks up header fields most messages lack, PossDupFlag(43) on every one received and
+/// PossResend(97) and ApplVerID(1128) on every one sent, which otherwise scan every field.
+/// Tags past 127 share bits with lower ones, but those that matter seldom collide with a tag
+/// present: ApplVerID(1128) shares with IOIQualifier(104), PossDupFlag(43) with 171.
+#[derive(Clone, Copy, Default)]
+struct TagFilter([u64; 2]);
+
+impl TagFilter {
+    fn add(&mut self, tag: u32) {
+        let (word, bit) = Self::place(tag);
+        self.0[word] |= bit;
+    }
+
+    fn may_hold(&self, tag: u32) -> bool {
+        let (word, bit) = Self::place(tag);
+        self.0[word] & bit != 0
+    }
+
+    /// The word and bit for `tag`.
+    fn place(tag: u32) -> (usize, u64) {
+        (usize::from(tag & 64 != 0), 1 << (tag % 64))
+    }
 }
 
 #[derive(Clone, Default)]
@@ -367,7 +395,12 @@ impl Message {
     /// Like [`Message::new`], reserving room for about `bytes` of encoded fields and `fields`
     /// fields, to avoid reallocating as fields are added.
     pub fn with_capacity(msg_type: MsgType, bytes: usize, fields: usize) -> Self {
-        let mut msg = Self { buf: String::with_capacity(bytes), fields: Vec::with_capacity(fields), rare: None };
+        let mut msg = Self {
+            buf: String::with_capacity(bytes),
+            fields: Vec::with_capacity(fields),
+            tags: TagFilter::default(),
+            rare: None,
+        };
         msg.push(tags::MSG_TYPE, msg_type);
         msg
     }
@@ -394,6 +427,7 @@ impl Message {
     pub fn clear(&mut self) {
         self.buf.clear();
         self.fields.clear();
+        self.tags = TagFilter::default();
         self.rare = None;
     }
 
@@ -444,6 +478,7 @@ impl Message {
         // The last field's tag and value, for a data field to find its length in.
         let mut previous: Option<(u32, &[u8])> = None;
         let mut delimiters = Delimiters { bytes: body, chunk: 0, mask: 0 };
+        let mut tags = TagFilter::default();
         let mut start = 0;
         // One field per at least two bytes (a one-digit tag and `=`, then SOH unless it's last), so
         // the codec's MAX_BODY_LENGTH bounds the field index of an inbound message.
@@ -482,8 +517,17 @@ impl Message {
             debug_assert!(value <= end && end <= body.len());
             let field = match text {
                 Some(_) => Field::text(tag, start, value, end),
-                None => self.read_value(tag, &body[value..end], data, &mut defect)?,
+                None => match self.read_value(tag, &body[value..end], data, &mut defect) {
+                    Ok(field) => field,
+                    Err(e) => {
+                        // Emptied, so the filter, not yet kept, agrees with the fields.
+                        self.clear();
+                        return Err(e);
+                    }
+                },
             };
+            // Noted in a local, kept in a register, rather than in `self` as each field is pushed.
+            tags.add(tag);
             self.fields.push(field);
             previous = Some((tag, &body[value..end]));
             start = end + 1;
@@ -491,6 +535,7 @@ impl Message {
         if let Some(text) = text {
             self.buf.push_str(text);
         }
+        self.tags = tags;
         self.finish_frame(defect)
     }
 
@@ -584,13 +629,28 @@ impl Message {
     /// The raw value of the first occurrence of `tag`; `None` if it's a data field whose value
     /// isn't UTF-8 (see [`get_bytes`](Self::get_bytes)).
     pub fn get(&self, tag: u32) -> Option<&str> {
-        self.fields.iter().find(|f| f.tag == tag).and_then(|f| self.text(f))
+        self.find(tag).and_then(|f| self.text(f))
     }
 
     /// The value of the first occurrence of `tag`, as bytes: the way to read a data field, such as
     /// RawData(96), whose value may not be UTF-8.
     pub fn get_bytes(&self, tag: u32) -> Option<&[u8]> {
-        self.fields.iter().find(|f| f.tag == tag).map(|f| self.bytes(f))
+        self.find(tag).map(|f| self.bytes(f))
+    }
+
+    /// The first field with `tag`.
+    fn find(&self, tag: u32) -> Option<&Field> {
+        if !self.tags.may_hold(tag) {
+            debug_assert!(self.fields.iter().all(|f| f.tag != tag), "tag {tag} is held, but filtered out");
+            return None;
+        }
+        self.fields.iter().find(|f| f.tag == tag)
+    }
+
+    /// Appends `field`, noting its tag.
+    fn add_field(&mut self, field: Field) {
+        self.tags.add(field.tag);
+        self.fields.push(field);
     }
 
     /// A required field, converted to its type.
@@ -682,7 +742,7 @@ impl Message {
     /// Appends a field, even if the tag is already present.
     pub fn push(&mut self, tag: u32, value: impl ToFix) {
         let field = self.write_segment(tag, value);
-        self.fields.push(field);
+        self.add_field(field);
     }
 
     /// The same message routed back to where `received` came from: OnBehalfOfCompID(115),
@@ -719,7 +779,8 @@ impl Message {
     /// tags, so build them with [`push`](Self::push): setting a member's tag again replaces the
     /// first entry's.
     pub fn set(&mut self, tag: u32, value: impl ToFix) {
-        match self.fields.iter().position(|f| f.tag == tag) {
+        let held = if self.tags.may_hold(tag) { self.fields.iter().position(|f| f.tag == tag) } else { None };
+        match held {
             Some(index) => self.fields[index] = self.write_segment(tag, value),
             None => self.push(tag, value),
         }
@@ -738,7 +799,7 @@ impl Message {
     pub fn push_data(&mut self, length_tag: u32, data_tag: u32, value: &[u8]) {
         self.push(length_tag, value.len() as u64);
         let field = self.write_data(data_tag, value);
-        self.fields.push(field);
+        self.add_field(field);
     }
 
     /// Replaces data field `data_tag` and its Length field `length_tag` where they're found
@@ -783,13 +844,13 @@ impl Message {
         for f in other.fields.iter().filter(|f| keep(f.tag)) {
             if f.is_binary() {
                 let field = self.write_data(f.tag, other.bytes(f));
-                self.fields.push(field);
+                self.add_field(field);
                 continue;
             }
             let start = self.buf.len();
             self.buf.push_str(&other.buf[f.start as usize..=f.end as usize]);
             let (value, end) = ((f.value - f.start) as usize, (f.end - f.start) as usize);
-            self.fields.push(Field::text(f.tag, start, start + value, start + end));
+            self.add_field(Field::text(f.tag, start, start + value, start + end));
         }
     }
 
@@ -2460,6 +2521,38 @@ mod tests {
             b"8=FIX.4.2\x019=5\x0135=D\x0149=THEM\x0156=US\x0134=x\xff\x0152=20260928-12:00:00\x0110=000\x01".to_vec();
         assert!(from_frame(&refused).is_err());
         read_frames_into_one(&[header_frame(b"38=100"), refused, header_frame(b"38=200")]);
+    }
+
+    /// The tag filter only ever skips a scan for a tag no field has: tags that share a bit (43
+    /// and 171, 1128 and 104) are still found, a tag added by `set`, `push_data` or `extend_from`
+    /// or decoded is found, and `clear` forgets them all.
+    #[test]
+    fn lookups_find_every_tag_held_and_none_other() {
+        let mut msg = Message::new(MsgType::NewOrderSingle);
+        assert_eq!(msg.get(tags::POSS_DUP_FLAG), None);
+        msg.push(171, "20261220");
+        assert_eq!(msg.get(tags::POSS_DUP_FLAG), None, "171 shares 43's bit, but isn't 43");
+        msg.set(tags::POSS_DUP_FLAG, "Y");
+        assert!(msg.flag(tags::POSS_DUP_FLAG));
+        msg.set(tags::POSS_DUP_FLAG, "N");
+        assert_eq!(msg.get(tags::POSS_DUP_FLAG), Some("N"), "set replaced it rather than appending");
+        assert_eq!(msg.field_count(), 3);
+        msg.push(104, "A");
+        assert_eq!(msg.get(1128), None);
+        msg.push_data(tags::RAW_DATA_LENGTH, tags::RAW_DATA, b"\xff");
+        assert_eq!(msg.get_bytes(tags::RAW_DATA), Some(&b"\xff"[..]));
+
+        let mut copy = Message::default();
+        copy.extend_from(&msg, |tag| tag != 104);
+        assert_eq!(copy.get(tags::POSS_DUP_FLAG), Some("N"));
+        assert_eq!(copy.get(104), None);
+        let decoded = decode(&encode(&msg.clone().with(8, "FIX.4.2")).unwrap());
+        let Decoded::Message(decoded, _) = decoded else { panic!("{decoded:?}") };
+        assert_eq!(decoded.get(tags::POSS_DUP_FLAG), Some("N"));
+
+        msg.clear();
+        assert_eq!(msg.get(tags::MSG_TYPE), None);
+        assert_eq!(msg.get(tags::POSS_DUP_FLAG), None);
     }
 
     #[test]

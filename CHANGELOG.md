@@ -14,6 +14,13 @@ Notable changes to the published crates.
   a second with 1 to 4 sessions sending at once on an Apple M4 Pro.
 - The session builds an inbound message's MsgType once rather than in three places.
 
+### `turbojet-message`
+
+- A `Message` notes which tags it may hold, a bit for each tag modulo 128, so looking up a tag it
+  lacks needn't scan every field: the session does several times a message. An order handled wire
+  to wire took 5% less time on an Apple M4 Pro; decoding took 1 to 3% more, and building a typed
+  message 3% more, for the bit set as each field is added. A `Message` is 16 bytes larger.
+
 ## 0.13.0 (2026-12-15)
 
 ### All crates
