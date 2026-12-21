@@ -817,6 +817,11 @@ pub struct SessionRegistry<T = Message> {
     storage: Arc<dyn SessionStorage>,
     /// Connected sessions only: an entry is removed when its connection releases it.
     sessions: Mutex<HashMap<SessionId, Entry<T>>>,
+    /// Moved on, with `sessions` locked, each time an entry is added or removed, so a
+    /// [`SessionHandle`] knows the queues it last looked up are still its session's (see
+    /// [`SessionHandle::with_commands`]). Read on every send, from any thread, and written only
+    /// as sessions connect and disconnect: on a line of its own.
+    generation: CachePadded<AtomicU64>,
     /// For creation times recorded by operator resets of disconnected sessions.
     clock: Clock,
     /// Locked on its own. Nothing takes its lock with `sessions` held; a cancel callback may
@@ -874,6 +879,7 @@ impl<T> SessionRegistry<T> {
         Self {
             storage,
             sessions: Mutex::default(),
+            generation: CachePadded::default(),
             clock: Clock::system(),
             cancels: CancelTracker::new(),
             cancel_task: Arc::default(),
@@ -901,7 +907,7 @@ impl<T> SessionRegistry<T> {
     /// A handle for `id`. It can be created before the session connects and stays valid across
     /// reconnects; sends succeed while the session is connected.
     pub fn handle(self: &Arc<Self>, id: SessionId) -> SessionHandle<T> {
-        SessionHandle { id, registry: self.clone() }
+        SessionHandle { id, link: Link::new(self.clone()) }
     }
 
     /// Sessions currently bound to a connection.
@@ -993,6 +999,7 @@ impl<T> SessionRegistry<T> {
                 return Err(AcquireError::TooManySessions(Box::new(id.clone()), per_counterparty));
             }
             sessions.insert(id.clone(), Entry { commands: commands.clone(), bound });
+            self.generation.fetch_add(1, Ordering::Release);
         }
         self.storage.begin_open(id).map_err(|e| {
             self.release(id, &commands);
@@ -1110,6 +1117,9 @@ impl<T> SessionRegistry<T> {
             let mut sessions = self.lock();
             let ours = sessions.get(id).is_some_and(|entry| entry.commands.is_same(commands));
             let removed = if ours { sessions.remove(id) } else { None };
+            if removed.is_some() {
+                self.generation.fetch_add(1, Ordering::Release);
+            }
             (ours, removed.is_some_and(|entry| entry.bound.is_some()))
         };
         // Outside the lock, which a panic would poison; and not while unwinding already.
@@ -1119,8 +1129,11 @@ impl<T> SessionRegistry<T> {
         }
     }
 
-    fn sender(&self, id: &SessionId) -> Option<CommandSender<T>> {
-        self.lock().get(id).map(|e| e.commands.clone())
+    /// The queues of `id`'s connection, if it has one, and the generation they're current for.
+    fn sender(&self, id: &SessionId) -> (u64, Option<CommandSender<T>>) {
+        let sessions = self.lock();
+        // Moved only with `sessions` locked, so it matches what the lock shows.
+        (self.generation.load(Ordering::Relaxed), sessions.get(id).map(|e| e.commands.clone()))
     }
 
     fn appl_ver_id(&self, id: &SessionId) -> Option<ApplVerID> {
@@ -1408,12 +1421,31 @@ impl<T> Drop for SessionRegistry<T> {
 /// ```
 pub struct SessionHandle<T = Message> {
     id: SessionId,
-    registry: Arc<SessionRegistry<T>>,
+    /// Boxed, the registry with it, so the cache doesn't add its 56 bytes (on macOS) to a handle,
+    /// which is often moved.
+    link: Box<Link<T>>,
 }
 
+/// A [`SessionHandle`]'s way to its session's connection.
+struct Link<T> {
+    registry: Arc<SessionRegistry<T>>,
+    /// The session's queues as the registry last gave them, or `None` for not connected, with the
+    /// registry's generation then; `None` before the first lookup. A send uses them while the
+    /// generation hasn't moved, rather than lock the registry, shared by every session, and hash
+    /// the ID (DESIGN.md, Sending through a handle).
+    cached: Mutex<Option<(u64, Option<CommandSender<T>>)>>,
+}
+
+impl<T> Link<T> {
+    fn new(registry: Arc<SessionRegistry<T>>) -> Box<Self> {
+        Box::new(Self { registry, cached: Mutex::default() })
+    }
+}
+
+/// A clone looks the session up again on its first command.
 impl<T> Clone for SessionHandle<T> {
     fn clone(&self) -> Self {
-        Self { id: self.id.clone(), registry: self.registry.clone() }
+        Self { id: self.id.clone(), link: Link::new(self.link.registry.clone()) }
     }
 }
 
@@ -1440,12 +1472,37 @@ impl<T> SessionHandle<T> {
     /// Whether a connection has claimed the session (see [`SessionHandle`]) and not yet ended.
     /// Commands fail as not connected otherwise.
     pub fn is_connected(&self) -> bool {
-        self.registry.sender(&self.id).is_some()
+        self.with_commands(|commands| commands.is_some())
+    }
+
+    /// Calls `f` with the queues of the session's connection, if it has one: those last looked
+    /// up, unless a session has connected or disconnected since. A send that races a disconnect
+    /// may still find the old queues, as it could have looked them up just before; their
+    /// receiver gone, it fails as not connected.
+    fn with_commands<R>(&self, f: impl FnOnce(Option<&CommandSender<T>>) -> R) -> R {
+        let Link { registry, cached } = &*self.link;
+        let generation = registry.generation.load(Ordering::Acquire);
+        let mut cached = cached.lock().expect("handle cache lock poisoned");
+        let current = match cached.as_ref() {
+            Some((at, commands)) if *at == generation => commands,
+            _ => {
+                let (at, commands) = registry.sender(&self.id);
+                // Looked up after the load, so at least as new.
+                debug_assert!(at >= generation, "the registry's generation only moves on");
+                &cached.insert((at, commands)).1
+            }
+        };
+        f(current.as_ref())
+    }
+
+    /// The queues of the session's connection, if it has one, for a command that waits.
+    fn commands(&self) -> Option<CommandSender<T>> {
+        self.with_commands(|commands| commands.cloned())
     }
 
     /// The session's connection, and when it logged on, if it's connected: see [`SessionStatus`].
     pub fn status(&self) -> Option<SessionStatus> {
-        self.registry.status(&self.id)
+        self.link.registry.status(&self.id)
     }
 
     /// FIXT.1.1 sessions: the default application version (DefaultApplVerID(1137)) on the current
@@ -1454,7 +1511,7 @@ impl<T> SessionHandle<T> {
     /// Messages may name another the session supports (see [`send`](Self::send)). `None`
     /// when disconnected, and always for FIX 4.x sessions.
     pub fn appl_ver_id(&self) -> Option<ApplVerID> {
-        self.registry.appl_ver_id(&self.id)
+        self.link.registry.appl_ver_id(&self.id)
     }
 
     /// Queues an application message; the engine adds the standard header. A message with SOH
@@ -1478,16 +1535,18 @@ impl<T> SessionHandle<T> {
     /// send queue is full; either way the message comes back in it.
     pub fn send(&self, msg: impl Into<T>) -> Result<Receipt, SendError<T>> {
         let msg = msg.into();
-        let Some(sender) = self.registry.sender(&self.id) else { return Err(SendError::NotConnected(msg)) };
-        let (reply, receipt) = oneshot::channel();
-        match sender.sends.try_send((msg, reply)) {
-            Ok(()) => {
-                sender.queued.fetch_add(1, Ordering::AcqRel);
-                Ok(Receipt(receipt))
+        self.with_commands(|sender| {
+            let Some(sender) = sender else { return Err(SendError::NotConnected(msg)) };
+            let (reply, receipt) = oneshot::channel();
+            match sender.sends.try_send((msg, reply)) {
+                Ok(()) => {
+                    sender.queued.fetch_add(1, Ordering::AcqRel);
+                    Ok(Receipt(receipt))
+                }
+                Err(mpsc::error::TrySendError::Full((msg, _))) => Err(SendError::Full(msg)),
+                Err(mpsc::error::TrySendError::Closed((msg, _))) => Err(SendError::NotConnected(msg)),
             }
-            Err(mpsc::error::TrySendError::Full((msg, _))) => Err(SendError::Full(msg)),
-            Err(mpsc::error::TrySendError::Closed((msg, _))) => Err(SendError::NotConnected(msg)),
-        }
+        })
     }
 
     /// Queues an application message as [`send`](Self::send) does, waiting for room in the queue
@@ -1499,7 +1558,7 @@ impl<T> SessionHandle<T> {
     /// message comes back in it.
     pub async fn send_when_ready(&self, msg: impl Into<T>) -> Result<Receipt, SendError<T>> {
         let msg = msg.into();
-        let Some(sender) = self.registry.sender(&self.id) else { return Err(SendError::NotConnected(msg)) };
+        let Some(sender) = self.commands() else { return Err(SendError::NotConnected(msg)) };
         let (reply, receipt) = oneshot::channel();
         match sender.sends.send((msg, reply)).await {
             Ok(()) => {
@@ -1533,7 +1592,7 @@ impl<T> SessionHandle<T> {
     ///
     /// The store's: the session is paused all the same, until a restart.
     pub async fn pause(&self, text: Option<&str>) -> io::Result<()> {
-        let connected = self.registry.pause(&self.id);
+        let connected = self.link.registry.pause(&self.id);
         info!(session = %self.id, "paused by operator");
         // Stored before the logout's queued, so the session handles it before it ends.
         let stored = self.mark_paused(true, connected.then_some(text)).await;
@@ -1550,7 +1609,7 @@ impl<T> SessionHandle<T> {
     ///
     /// The store's: the session is resumed all the same, until a restart, which pauses it again.
     pub async fn resume(&self) -> io::Result<()> {
-        self.registry.resume(&self.id);
+        self.link.registry.resume(&self.id);
         info!(session = %self.id, "resumed by operator");
         self.mark_paused(false, None).await.map_err(|e| {
             warn!(session = %self.id, "the session is resumed, but storing it failed, so a restart pauses it again: {e}");
@@ -1561,7 +1620,7 @@ impl<T> SessionHandle<T> {
     /// Stores a pause or resume in the session's marks: through its connection if it has one,
     /// which then logs out with `logout`'s text if given, otherwise directly.
     async fn mark_paused(&self, paused: bool, logout: Option<Option<&str>>) -> Result<(), SequenceError> {
-        if let Some(sender) = self.registry.sender(&self.id) {
+        if let Some(sender) = self.commands() {
             let (reply, answer) = oneshot::channel();
             let sent = sender.control.send(Control::Paused(paused, reply)).await.is_ok();
             if let Some(text) = logout {
@@ -1573,21 +1632,23 @@ impl<T> SessionHandle<T> {
             }
             // The connection ended in the meantime: fall back to the stored state.
         }
-        self.registry.mark_paused_offline(&self.id, paused).await
+        self.link.registry.mark_paused_offline(&self.id, paused).await
     }
 
     /// Whether the session is paused: see [`pause`](Self::pause).
     pub fn is_paused(&self) -> bool {
-        self.registry.is_paused(&self.id)
+        self.link.registry.is_paused(&self.id)
     }
 
     /// Queues `ending` behind the sends already queued.
     fn end(&self, ending: Ending) -> Result<(), CommandError> {
-        let sender = self.registry.sender(&self.id).ok_or(CommandError::NotConnected)?;
-        let after = sender.queued.load(Ordering::Acquire);
-        sender.control.try_send(Control::Ending { ending, after }).map_err(|e| match e {
-            mpsc::error::TrySendError::Full(_) => CommandError::Full,
-            mpsc::error::TrySendError::Closed(_) => CommandError::NotConnected,
+        self.with_commands(|sender| {
+            let sender = sender.ok_or(CommandError::NotConnected)?;
+            let after = sender.queued.load(Ordering::Acquire);
+            sender.control.try_send(Control::Ending { ending, after }).map_err(|e| match e {
+                mpsc::error::TrySendError::Full(_) => CommandError::Full,
+                mpsc::error::TrySendError::Closed(_) => CommandError::NotConnected,
+            })
         })
     }
 
@@ -1664,7 +1725,7 @@ impl<T> SessionHandle<T> {
     }
 
     async fn sequence(&self, command: SequenceCommand) -> Result<SequenceNumbers, SequenceError> {
-        if let Some(sender) = self.registry.sender(&self.id) {
+        if let Some(sender) = self.commands() {
             let (reply, answer) = oneshot::channel();
             if sender.control.send(Control::Sequence(command, reply)).await.is_ok()
                 && let Ok(result) = answer.await
@@ -1673,7 +1734,7 @@ impl<T> SessionHandle<T> {
             }
             // The connection ended in the meantime: fall back to the stored state.
         }
-        self.registry.apply_offline(&self.id, command).await
+        self.link.registry.apply_offline(&self.id, command).await
     }
 }
 
@@ -1931,6 +1992,45 @@ mod tests {
         registry.start_cancel(id, Disconnect::ConnectionLost, CancelTrigger::Disconnect, deadline, app.clone());
     }
 
+    /// A handle keeps the queues it looked up only while no session has connected or disconnected
+    /// since: once its session's connection is released its sends fail as not connected, and
+    /// once another connection claims the session they go to that one, as do a clone's.
+    #[test]
+    fn a_handle_follows_its_session_from_connection_to_connection() {
+        let registry = Arc::new(SessionRegistry::default());
+        let id = SessionId::new("FIX.4.4", "GATEWAY", "CLIENT");
+        let handle = registry.handle(id.clone());
+        let order = || Message::new(MsgType::NewOrderSingle);
+        assert!(matches!(handle.send(order()), Err(SendError::NotConnected(_))));
+
+        let (first, mut first_queues) = command_queues::<Message>(4);
+        assert!(registry.acquire(&id, first.clone(), None, usize::MAX).is_ok());
+        assert!(handle.is_connected(), "the connection is seen, though not connected was cached");
+        handle.send(order()).unwrap();
+        assert!(first_queues.try_send().is_some(), "sent on the first connection");
+        // Another session connecting moves the generation too: the handle looks its own up again.
+        let other = SessionId::new("FIX.4.4", "GATEWAY", "OTHER");
+        let (others, _other_queues) = command_queues::<Message>(4);
+        assert!(registry.acquire(&other, others.clone(), None, usize::MAX).is_ok());
+        handle.send(order()).unwrap();
+        assert!(first_queues.try_send().is_some(), "still the first connection");
+
+        let clone = handle.clone();
+        registry.release(&id, &first);
+        assert!(matches!(handle.send(order()), Err(SendError::NotConnected(_))));
+        assert!(first_queues.try_send().is_none(), "nothing sent on a released connection");
+
+        let (second, mut second_queues) = command_queues::<Message>(4);
+        assert!(registry.acquire(&id, second.clone(), None, usize::MAX).is_ok());
+        handle.send(order()).unwrap();
+        clone.send(order()).unwrap();
+        assert!(second_queues.try_send().is_some(), "the handle's send on the second connection");
+        assert!(second_queues.try_send().is_some(), "the clone's send on the second connection");
+        assert!(first_queues.try_send().is_none());
+        registry.release(&id, &second);
+        registry.release(&other, &others);
+    }
+
     /// The runtime the task ran on shuts down with a countdown pending; the next connection, on
     /// another runtime, spawns another task, which fires it, and those started since, when due.
     #[test]
@@ -2002,7 +2102,7 @@ mod shuttle_tests {
                 .collect();
             let winners: Vec<_> = logons.into_iter().filter_map(|logon| logon.join().unwrap()).collect();
             let [winner] = &winners[..] else { panic!("{} logons bound the session", winners.len()) };
-            assert!(registry.sender(&id()).is_some_and(|bound| bound.is_same(winner)));
+            assert!(registry.sender(&id()).1.is_some_and(|bound| bound.is_same(winner)));
             registry.release(&id(), winner);
             let (commands, _queues) = command_queues::<Message>(1);
             assert!(registry.acquire(&id(), commands.clone(), Some(binding()), usize::MAX).is_ok());
@@ -2029,6 +2129,37 @@ mod shuttle_tests {
             if let Some(commands) = bound {
                 registry.release(&id(), &commands);
             }
+        });
+    }
+
+    /// A handle sending while its session reconnects: each send is refused as not connected or
+    /// lands on one of the two connections, and once the reconnect is over the next goes to the
+    /// new one, however the threads interleave.
+    #[test]
+    fn a_handle_sending_through_a_reconnect_reaches_one_connection_or_none() {
+        check(|| {
+            let registry = registry();
+            let (first, mut first_queues) = command_queues::<Message>(4);
+            assert!(registry.acquire(&id(), first.clone(), Some(binding()), usize::MAX).is_ok());
+            let handle = registry.handle(id());
+            let sender = {
+                let handle = handle.clone();
+                shuttle::thread::spawn(move || {
+                    (0..3).filter(|_| handle.send(Message::new(crate::fields::MsgType::NewOrderSingle)).is_ok()).count()
+                })
+            };
+            registry.release(&id(), &first);
+            let (second, mut second_queues) = command_queues::<Message>(4);
+            assert!(registry.acquire(&id(), second.clone(), Some(binding()), usize::MAX).is_ok());
+            let queued = sender.join().unwrap();
+            let mut received = 0;
+            while first_queues.try_send().is_some() || second_queues.try_send().is_some() {
+                received += 1;
+            }
+            assert_eq!(received, queued, "every send accepted is on one of the connections");
+            handle.send(Message::new(crate::fields::MsgType::NewOrderSingle)).unwrap();
+            assert!(second_queues.try_send().is_some(), "after the reconnect, the new connection");
+            registry.release(&id(), &second);
         });
     }
 

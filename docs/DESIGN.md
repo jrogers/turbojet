@@ -1381,6 +1381,33 @@ the same M3 over loopback (2026-10-17, load average about 3): a median of 30 to 
 1.1 ms; 100,000 a second over 4 or 16 sessions, 40 µs and p99 75 µs, with the sender within
 70 µs of schedule.
 
+### Sending through a handle
+
+A `SessionHandle` keeps its session's command queues once it has looked them up, with the
+registry's generation then: a count that moves, with the registry locked, each time any session
+connects or disconnects. A send loads the generation and, if it hasn't moved, uses the queues it
+has. Until 2026-12-20 each send locked the registry, which every session of an acceptor or initiator
+shares, hashed the `SessionId` (up to seven strings, SipHash) to find the queues, and cloned them:
+three reference counts up and down. In a profile of 1,000 orders in flight over localhost (Apple M4
+Pro), hashing alone was 7% of the sending task's time. A send that races a disconnect may still
+use the queues it had, as it could have looked them up just before; their receiver gone, it
+fails as not connected, as before. Each handle locks only its own cache, so handles on different
+threads don't wait for each other; the cache is boxed with the registry, keeping a handle at 200
+bytes rather than 256 on macOS.
+
+`benches/sessions.rs`, where each session's task sends its 1,000 orders through its own handle
+(Apple M4 Pro, 2026-12-20, criterion medians, the builds run in turn twice, load average about
+2.5), millions of orders a second:
+
+| Sessions | 1 | 2 | 4 | 8 | 16 | 32 |
+|---|---|---|---|---|---|---|
+| Registry lookup per send | 0.619 / 0.610 | 1.53 / 1.52 | 2.62 / 2.65 | 3.53 / 3.45 | 3.56 / 3.41 | 3.49 / 3.37 |
+| Cached queues | 0.631 / 0.628 | 1.58 / 1.58 | 2.73 / 2.71 | 3.55 / 3.49 | 3.55 / 3.52 | 3.51 / 3.45 |
+
+2 to 4% from 1 to 4 sessions, about 1% from 8, where the cores run out. One session's 1,000 in
+flight with a single sender (`benches/roundtrip.rs`) didn't move (922.6 and 954.0 µs against
+918.8 and 924.1 µs): its sending task isn't what limits it.
+
 ### On Linux
 
 `scripts/aws-bench.sh` measures on two AWS machines in one cluster placement group: the `ack`
@@ -1579,7 +1606,9 @@ feature and records its summaries after each run), p50, µs:
   thread's core each time. The spinning thread mostly has the order before `send()` returns,
   so most of that is off the round trip.
 - What the driver adds is spread over pieces of 0.05 to 0.15 µs each: a send's registry lookup
-  (its lock, hash and sender clone), the outbox copy, three or four clock reads a message.
+  (its lock, hash and sender clone; a handle has kept its queues since 2026-12-20, see [Sending
+  through a handle](#sending-through-a-handle)), the outbox copy, three or four clock reads a
+  message.
   Trimming them all might save 0.2 to 0.3 µs of a 23 µs round trip, so they're left as they
   are; the session's own 1.3 µs a message is the larger part.
 

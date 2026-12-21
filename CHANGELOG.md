@@ -9,6 +9,9 @@ Notable changes to the published crates.
 - **Changed:** `metrics` reports through metrics 0.25, from 0.24. Install a recorder built on 0.25
   (`metrics-exporter-prometheus` 0.19, say): one on 0.24 gets none of turbojet's metrics, with no
   error.
+- `SessionHandle::send` no longer locks the registry and hashes the session's ID each time: a
+  handle keeps its session's queues until a session connects or disconnects. 2 to 4% more orders
+  a second with 1 to 4 sessions sending at once on an Apple M4 Pro.
 
 ## 0.13.0 (2026-12-15)
 
