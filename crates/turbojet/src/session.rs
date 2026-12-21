@@ -2346,7 +2346,7 @@ impl Session {
         if *mtype == MsgType::SequenceReset && msg.defect().is_none() {
             return self.on_gap_fill(msg, seq_num, now);
         }
-        self.handle_in_sequence(msg, seq_num, now, arrived);
+        self.handle_in_sequence(msg, mtype, seq_num, now, arrived);
         // Saved only now that the message is handled and anything sent in reply is stored: if
         // the process stops first, the counterparty resends it (at-least-once delivery). Not once
         // the store has failed, when an application message may not have been delivered.
@@ -2357,8 +2357,8 @@ impl Session {
 
     /// Checks and acts on a message that arrived in sequence, before its number is saved.
     /// `arrived` is false for one taken from the queue.
-    fn handle_in_sequence(&mut self, msg: &Message, seq_num: u64, now: Instant, arrived: bool) {
-        let mtype = msg.msg_type();
+    fn handle_in_sequence(&mut self, msg: &Message, mtype: &MsgType, seq_num: u64, now: Instant, arrived: bool) {
+        debug_assert_eq!(*mtype, msg.msg_type());
         if self.reject_defect(msg, now) {
             return;
         }
@@ -2390,7 +2390,7 @@ impl Session {
         }
         #[cfg(feature = "validation")]
         if let Some(validator) = self.validator(msg)
-            && validator.applies_to(&mtype)
+            && validator.applies_to(mtype)
             && let Err(invalid) = validator.validate(msg)
         {
             if validator.options().reject_invalid {
@@ -2398,11 +2398,11 @@ impl Session {
             }
             warn!(seq_num, tag = ?invalid.tag, text = %invalid.text, "delivering a message that failed validation");
         }
-        self.dispatch(msg, seq_num, now, arrived);
+        self.dispatch(msg, mtype, seq_num, now, arrived);
     }
 
-    fn dispatch(&mut self, msg: &Message, seq_num: u64, now: Instant, arrived: bool) {
-        match msg.msg_type() {
+    fn dispatch(&mut self, msg: &Message, mtype: &MsgType, seq_num: u64, now: Instant, arrived: bool) {
+        match mtype {
             MsgType::Heartbeat => self.notify_admin(msg),
             MsgType::TestRequest => {
                 self.notify_admin(msg);

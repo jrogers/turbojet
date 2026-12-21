@@ -12,6 +12,7 @@ Notable changes to the published crates.
 - `SessionHandle::send` no longer locks the registry and hashes the session's ID each time: a
   handle keeps its session's queues until a session connects or disconnects. 2 to 4% more orders
   a second with 1 to 4 sessions sending at once on an Apple M4 Pro.
+- The session builds an inbound message's MsgType once rather than in three places.
 
 ## 0.13.0 (2026-12-15)
 
