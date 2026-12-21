@@ -1675,6 +1675,34 @@ fn run_commit(s: &mut Session, now: Instant) -> bool {
     true
 }
 
+/// Taking the output moves only what's committed, onto the end of what's already there, and
+/// leaves the rest for its commit.
+#[test]
+fn taking_output_moves_only_what_is_committed() {
+    let storage = Arc::new(DeferringStorage::default());
+    let h = Harness::with_storage(storage.clone());
+    let mut s = h.session();
+    let mut out = Vec::new();
+    s.on_message(&logon(1), h.t0);
+    let commit = s.take_commit(h.t0).expect("the Logon's numbers are to be committed");
+    s.take_output(&mut out);
+    assert!(out.is_empty(), "nothing goes out before its commit");
+    s.on_committed(commit.run(), h.t0);
+    let logon_reply = s.output().to_vec();
+    assert!(!logon_reply.is_empty());
+    s.take_output(&mut out);
+    assert_eq!(out, logon_reply, "into an empty buffer");
+    assert!(s.output().is_empty());
+
+    s.on_message(&order(2, "A"), h.t0);
+    assert!(run_commit(&mut s, h.t0));
+    let report = s.output().to_vec();
+    assert!(!report.is_empty());
+    s.take_output(&mut out);
+    assert_eq!(out, [logon_reply, report].concat(), "after what was there");
+    assert!(s.output().is_empty());
+}
+
 #[test]
 fn output_waits_for_its_commit() {
     let storage = Arc::new(DeferringStorage::default());

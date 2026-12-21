@@ -88,7 +88,7 @@ pub(crate) trait Driven {
     fn is_waiting_on_store(&self) -> bool;
     fn is_committing(&self) -> bool;
     fn output(&self) -> &[u8];
-    fn clear_output(&mut self);
+    fn take_output(&mut self, out: &mut Vec<u8>);
     fn next_deadline(&self) -> Option<std::time::Instant>;
     fn can_send(&self, now: std::time::Instant) -> bool;
     fn send_free_at(&self) -> Option<std::time::Instant>;
@@ -829,8 +829,11 @@ impl<P: Driven> Driver<P> {
                 self.outbox.clear();
                 self.written = 0;
             }
-            self.outbox.extend_from_slice(self.session.output());
-            self.session.clear_output();
+            // Usually a swap: the outbox has all gone, and the session's output is all committed.
+            let before = self.outbox.len() + self.session.output().len();
+            self.session.take_output(&mut self.outbox);
+            debug_assert_eq!(self.outbox.len(), before, "the outbox took all the output");
+            debug_assert!(self.session.output().is_empty());
         }
     }
 
@@ -1247,8 +1250,8 @@ impl Driven for Session {
     fn output(&self) -> &[u8] {
         self.output()
     }
-    fn clear_output(&mut self) {
-        self.clear_output();
+    fn take_output(&mut self, out: &mut Vec<u8>) {
+        self.take_output(out);
     }
     fn next_deadline(&self) -> Option<std::time::Instant> {
         self.next_deadline()

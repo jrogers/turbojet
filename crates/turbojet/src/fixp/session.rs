@@ -1342,6 +1342,20 @@ impl FixpSession {
         self.committed = 0;
     }
 
+    /// Moves [`output`](Self::output) onto the end of `out`, as `out.extend_from_slice` and
+    /// [`clear_output`](Self::clear_output) would, but when `out` is empty and everything here is
+    /// committed, as it is after most calls, by swapping the two buffers rather than copying.
+    pub(crate) fn take_output(&mut self, out: &mut Vec<u8>) {
+        if out.is_empty() && self.committed == self.output.len() {
+            std::mem::swap(out, &mut self.output);
+            self.committed = 0;
+            debug_assert!(self.output.is_empty(), "the session has `out`'s empty buffer");
+        } else {
+            out.extend_from_slice(&self.output[..self.committed]);
+            self.clear_output();
+        }
+    }
+
     /// When [`on_timer`](Self::on_timer) is next due.
     #[must_use]
     pub fn next_deadline(&self) -> Option<Instant> {
@@ -1700,8 +1714,8 @@ impl Driven for FixpSession {
     fn output(&self) -> &[u8] {
         FixpSession::output(self)
     }
-    fn clear_output(&mut self) {
-        FixpSession::clear_output(self);
+    fn take_output(&mut self, out: &mut Vec<u8>) {
+        FixpSession::take_output(self, out);
     }
     fn next_deadline(&self) -> Option<Instant> {
         FixpSession::next_deadline(self)

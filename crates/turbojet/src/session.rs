@@ -950,6 +950,21 @@ impl Session {
         self.committed = 0;
     }
 
+    /// Moves [`output`](Self::output) onto the end of `out`, as `out.extend_from_slice` and
+    /// [`clear_output`](Self::clear_output) would, but when `out` is empty and everything here is
+    /// committed, as it is after most calls, by swapping the two buffers rather than copying.
+    pub(crate) fn take_output(&mut self, out: &mut Vec<u8>) {
+        debug_assert!(self.committed <= self.output.len(), "only output that exists is committed");
+        if out.is_empty() && self.committed == self.output.len() {
+            std::mem::swap(out, &mut self.output);
+            self.committed = 0;
+            debug_assert!(self.output.is_empty(), "the session has `out`'s empty buffer");
+        } else {
+            out.extend_from_slice(&self.output[..self.committed]);
+            self.clear_output();
+        }
+    }
+
     /// The store's commit of what the session has done since the last one, which must be durable
     /// before any of it goes on the wire: call it after every call into the session. `None` when
     /// there's nothing to wait for (the store committed at once, as `MemoryStorage` and
