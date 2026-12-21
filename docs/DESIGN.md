@@ -1408,6 +1408,20 @@ bytes rather than 256 on macOS.
 flight with a single sender (`benches/roundtrip.rs`) didn't move (922.6 and 954.0 µs against
 918.8 and 924.1 µs): its sending task isn't what limits it.
 
+A typed message sent through a handle is still built in a new `Message`, allocated on the
+sender's thread and freed on the connection's. Handing sent messages back for the handle to build
+the next in, as `Context::send` reuses its own, was slower (Apple M4 Pro, 2026-12-20, criterion
+medians, the builds run in turn twice): the connection kept up to 64 emptied messages, under a
+lock neither side waited for, and `send` was bound on a trait that typed messages and `Message`
+implement rather than `Into`. One session's 1,000 in flight took 983 and 1,000 µs against 916 and
+915 µs, and 1 to 4 sessions managed 1 to 2% fewer orders a second; 16 and 32 sessions were up to
+3% faster, within the runs' spread. In a profile, `malloc` fell only from 9.8% to 8.2% of busy
+time, since a burst of 1,000 outruns 64 spares, and the lock took about as much again, while the
+sender's copying into the messages rose from 7.9% to 11.6% of its time: their buffers were last
+written on the connection's core. macOS's allocator keeps freed blocks per thread, so a new
+message is cheaper than one fetched from another core. glibc's arena locks (see [On
+Linux](#on-linux)) may weigh differently, but jemalloc removes those without an API change.
+
 ### On Linux
 
 `scripts/aws-bench.sh` measures on two AWS machines in one cluster placement group: the `ack`
