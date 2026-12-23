@@ -523,7 +523,8 @@ const MAX_RESEND_BATCH: u64 = 256;
 /// takes in one batch.
 pub(crate) const DELIVERIES_PER_COMMIT: u64 = 256;
 
-/// The highest next MsgSeqNum a SequenceReset or an operator may set. Counting on from it can't
+/// The highest next sequence number a counterparty (a SequenceReset, or FIXP's Sequence and the like)
+/// or an operator may set. Counting on from it can't
 /// overflow in any session's lifetime, and the SQL stores' signed columns hold it. Without a limit,
 /// one near `u64::MAX` would leave the session waiting for a window past the last number, and
 /// it's stored, so reconnecting wouldn't help.

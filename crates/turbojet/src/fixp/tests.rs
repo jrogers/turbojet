@@ -495,6 +495,50 @@ fn retransmit_requests_are_checked() {
     assert!(!net.server.session().is_established());
 }
 
+/// A next sequence number too near the last a `u64` holds ends the connection, on either flow and
+/// from a FinishedSending too, with nothing recorded: an idempotent flow would record it, and
+/// overflow the in-flight window. The session goes on when reconnected.
+#[test]
+fn a_sequence_past_the_limit_ends_the_connection() {
+    let cases = [(FlowType::Idempotent, true), (FlowType::Recoverable, true), (FlowType::Recoverable, false)];
+    for next in [u64::MAX, u64::MAX - DELIVERIES_PER_COMMIT, MAX_NEXT_SEQ_NUM + 1] {
+        for ((client_flow, to_server), finished) in cases.into_iter().flat_map(|case| [(case, false), (case, true)]) {
+            let mut net = Net::with(Recorder::default(), Recorder::default(), |c| c.client_flow = client_flow);
+            net.connect();
+            let now = net.now;
+            let end = if to_server { &mut net.server } else { &mut net.client };
+            let session_id = end.session().uuid();
+            if finished {
+                end.feed_message(&m::FinishedSending { session_id, last_seq_no: Some(next - 1) }, now);
+            } else {
+                end.feed_message(&m::Sequence { next_seq_no: next }, now);
+            }
+            let written = written_messages(&end.written());
+            assert_eq!(written, ["Terminate"], "{next}, {client_flow:?}, to server: {to_server}");
+            assert_eq!(end.session().log().next_incoming(), 1);
+            net.reconnect();
+            let receipt = net.send_order(7);
+            net.pump();
+            assert_eq!(seq_of(receipt), 1);
+            assert_eq!(net.server.app.messages(), [(7, Some(1), false)]);
+        }
+    }
+}
+
+/// The highest next sequence number allowed is taken, and messages count on from it.
+#[test]
+fn a_sequence_at_the_limit_is_taken() {
+    let mut net = Net::with(Recorder::default(), Recorder::default(), |c| c.client_flow = FlowType::Idempotent);
+    net.connect();
+    let now = net.now;
+    net.server.feed_message(&m::Sequence { next_seq_no: MAX_NEXT_SEQ_NUM }, now);
+    for number in [1, 2] {
+        net.server.feed_message(&Order(number), now);
+    }
+    let expected = [(1, Some(MAX_NEXT_SEQ_NUM), false), (2, Some(MAX_NEXT_SEQ_NUM + 1), false)];
+    assert_eq!(net.server.app.messages(), expected);
+}
+
 #[test]
 fn a_retransmission_no_one_asked_for_ends_the_session() {
     let mut net = Net::new();

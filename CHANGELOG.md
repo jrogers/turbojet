@@ -12,6 +12,9 @@ Notable changes to the published crates.
 - **Fixed:** a SequenceReset, in either mode, with a NewSeqNo near `u64::MAX` stopped a FIX session
   taking input, and still did after reconnecting, as the number was stored. One over `i64::MAX` is
   now rejected, and `SessionHandle::set_next_incoming` and `set_next_outgoing` refuse it.
+- **Fixed:** a next sequence number near `u64::MAX` from a FIXP counterparty with an idempotent flow
+  overflowed the same arithmetic, and was stored too. On any sequenced flow, one over `i64::MAX` now ends the
+  connection, with nothing recorded.
 - `SessionHandle::send` no longer locks the registry and hashes the session's ID each time: a
   handle keeps its session's queues until a session connects or disconnects. 2 to 4% more orders
   a second with 1 to 4 sessions sending at once on an Apple M4 Pro.

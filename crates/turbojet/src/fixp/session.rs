@@ -25,7 +25,7 @@ use crate::registry::{
     SequenceError, SequenceNumbers, SessionEventKind, SessionState, apply_sequence_command, command_queues,
 };
 use crate::sbe::{Encode, SbeError};
-use crate::session::{ConfigError, DELIVERIES_PER_COMMIT};
+use crate::session::{ConfigError, DELIVERIES_PER_COMMIT, MAX_NEXT_SEQ_NUM};
 use crate::store::{Commit, Fetched, Job, Marks, Opened, SentMessages, SessionId, StoredSession};
 use crate::telemetry::{LatencyMetrics, SessionMetrics};
 
@@ -867,6 +867,9 @@ impl FixpSession {
         let live = self.inbound.live_next;
         if next < live {
             return self.protocol_error("the counterparty's sequence numbers went backwards");
+        }
+        if next > MAX_NEXT_SEQ_NUM {
+            return self.protocol_error("the counterparty's next sequence number is too high");
         }
         if next > live {
             if let Some(metrics) = self.metrics() {
