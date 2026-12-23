@@ -82,8 +82,9 @@ jobs:
         env:
           TURBOJET_SOAK: "600"
 
-  # Opens an issue when a scheduled run fails (or comments on the open one), and closes it when one
-  # passes, so a failure doesn't go unnoticed for days. Manual runs are watched by whoever ran them.
+  # Opens an issue when a scheduled run fails (or comments on the open one), so a failure doesn't go
+  # unnoticed for days. It stays open when a later run passes, on other inputs, until the failure is
+  # fixed. Manual runs are watched by whoever ran them.
   report:
     needs: [simulate, soak, soak-replicated]
     if: always() && github.event_name == 'schedule'
