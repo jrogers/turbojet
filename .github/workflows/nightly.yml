@@ -28,3 +28,23 @@ jobs:
             crates/turbojet-python
       - run: pipx install uv
       - run: scripts/python.sh
+
+  # Opens an issue when a scheduled run fails (or comments on the open one), and closes it when one
+  # passes, so a failure doesn't go unnoticed for days. Manual runs are watched by whoever ran them.
+  report:
+    needs: python-macos
+    # Not when the whole run is cancelled.
+    if: ${{ !cancelled() && github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+      # A job GitHub finds no runner for counts as cancelled: nothing was checked, so it's reported as
+      # a failure.
+      - run: scripts/nightly-report.sh "${{ github.workflow }}" "$RESULT" "$URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.python-macos.result == 'success' && 'success' || 'failure' }}
+          URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
