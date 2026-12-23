@@ -20,6 +20,10 @@ Notable changes to the published crates.
 
 ### `turbojet-message`
 
+- **Fixed:** input that begins a message over and over without finishing one (`8=FIX8=FIX...`) took
+  time quadratic in its length to skip, before logon too: 120 ms for 64 KiB on an Apple M3, now
+  under 1 ms. A BeginString or BodyLength field over 32 bytes is now garbled even when it arrives
+  whole.
 - A `Message` notes which tags it may hold, a bit for each tag modulo 128, so looking up a tag it
   lacks needn't scan every field: the session does several times a message. An order handled wire
   to wire took 5% less time on an Apple M4 Pro; decoding took 1 to 3% more, and building a typed

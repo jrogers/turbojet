@@ -373,8 +373,6 @@ pub fn checksum(bytes: &[u8]) -> u8 {
     bytes.iter().fold(0u8, |acc, b| acc.wrapping_add(*b))
 }
 
-/// Checks that the field at `start` begins with `prefix` and returns (index of its SOH, index
-/// just past its SOH).
 /// The length of the message at the front of `buf` if it frames as one (BeginString, BodyLength,
 /// and a CheckSum field where BodyLength puts it) whatever else is wrong with it: garbled input
 /// worth logging as the message it was meant to be, as QuickFIX logs what it frames before
@@ -389,6 +387,10 @@ pub fn framed_len(buf: &[u8]) -> Option<usize> {
     (&trailer[..3] == b"10=" && trailer[6] == SOH).then_some(total)
 }
 
+/// Checks that the field at `start` begins with `prefix` and returns (index of its SOH, index
+/// just past its SOH). It looks for the SOH no further than the field may reach, not to the end of
+/// `buf`: input that begins a message over and over is skipped one beginning at a time, so that
+/// would take time quadratic in its length.
 fn header_field(buf: &[u8], start: usize, prefix: &[u8]) -> Result<(usize, usize), Decoded> {
     let avail = &buf[start..];
     let n = avail.len().min(prefix.len());
@@ -396,7 +398,7 @@ fn header_field(buf: &[u8], start: usize, prefix: &[u8]) -> Result<(usize, usize
         let tag = String::from_utf8_lossy(&prefix[..prefix.len() - 1]).into_owned();
         return Err(garbled(buf, format!("expected tag {tag}")));
     }
-    match avail.iter().position(|&b| b == SOH) {
+    match avail.iter().take(MAX_HEADER_FIELD_LEN + 1).position(|&b| b == SOH) {
         Some(p) => Ok((start + p, start + p + 1)),
         None if avail.len() > MAX_HEADER_FIELD_LEN => Err(garbled(buf, "header field too long".into())),
         None => Err(Decoded::Incomplete),
@@ -574,6 +576,24 @@ mod tests {
         assert_eq!(seen, [expected_first, expected_second]);
         assert_eq!(garbled, 1, "the garbage is skipped in one go");
         assert_eq!(rest, &second[..10], "the partial message is left for the next read");
+    }
+
+    /// A header field's SOH counts only within the field's limit, however much input follows: past
+    /// it the field is garbled whether or not its SOH has arrived.
+    #[test]
+    fn a_header_field_ends_within_its_limit() {
+        let begin_string = |len: usize| {
+            let mut wire = b"8=".to_vec();
+            wire.resize(len, b'X');
+            wire.push(SOH);
+            wire
+        };
+        assert!(matches!(decode(&begin_string(MAX_HEADER_FIELD_LEN)), Decoded::Incomplete), "waits for BodyLength");
+        let too_long = begin_string(MAX_HEADER_FIELD_LEN + 1);
+        for wire in [&too_long[..], &too_long[..too_long.len() - 1]] {
+            let Decoded::Garbled { skip, reason } = decode(wire) else { panic!("over the limit") };
+            assert_eq!((skip, reason.as_str()), (wire.len(), "header field too long"));
+        }
     }
 
     #[test]
