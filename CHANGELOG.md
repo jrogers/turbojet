@@ -15,6 +15,10 @@ Notable changes to the published crates.
 - **Fixed:** a next sequence number near `u64::MAX` from a FIXP counterparty with an idempotent flow
   overflowed the same arithmetic, and was stored too. On any sequenced flow, one over `i64::MAX` now ends the
   connection, with nothing recorded.
+- Garbled input that arrives together logs at most two warnings, the first with its reason and then a
+  total, not one for each stretch skipped: a few bytes make a stretch, so anyone who could connect
+  could log 1,600 in 8 KB. The rest are logged at `debug`, and
+  `turbojet_garbled_messages_total` still counts each.
 - `SessionHandle::send` no longer locks the registry and hashes the session's ID each time: a
   handle keeps its session's queues until a session connects or disconnects. 2 to 4% more orders
   a second with 1 to 4 sessions sending at once on an Apple M4 Pro.

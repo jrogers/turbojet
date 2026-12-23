@@ -1342,6 +1342,9 @@ fn feed(session: &mut Session, buf: &mut Vec<u8>, scratch: &mut Message, now: st
     // When the next message started, for the latency histograms: each message's end starts the
     // next, so timing them costs one clock read each.
     let mut started = now;
+    // Stretches of garbled input skipped, and the bytes of those after the first. A few bytes can
+    // make one, so only the first is a warning of its own, and the rest are one between them.
+    let (mut garbled, mut garbled_bytes) = (0u64, 0);
     // Ends: a message consumes its frame, garbled bytes skip at least one, and a resend or a
     // commit stops it.
     let deferred = loop {
@@ -1379,7 +1382,13 @@ fn feed(session: &mut Session, buf: &mut Vec<u8>, scratch: &mut Message, now: st
             DecodedInto::Incomplete => break false,
             DecodedInto::Garbled { skip, reason } => {
                 debug_assert!(skip > 0);
-                warn!("discarding {skip} garbled bytes: {reason}");
+                garbled += 1;
+                if garbled == 1 {
+                    warn!("discarding {skip} garbled bytes: {reason}");
+                } else {
+                    garbled_bytes += skip;
+                    debug!("discarding {skip} garbled bytes: {reason}");
+                }
                 // A message that framed is logged; bytes that don't frame aren't one.
                 if let Some(log) = session.message_log()
                     && let Some(len) = framed_len(&buf[consumed..])
@@ -1394,6 +1403,9 @@ fn feed(session: &mut Session, buf: &mut Vec<u8>, scratch: &mut Message, now: st
             }
         }
     };
+    if garbled > 1 {
+        warn!("discarded {} more stretches of garbled input, {garbled_bytes} bytes", garbled - 1);
+    }
     debug_assert!(consumed <= buf.len());
     buf.drain(..consumed);
     deferred
@@ -1919,6 +1931,37 @@ mod tests {
         assert_eq!(warnings.len(), 1, "{logged}");
         assert!(warnings[0].contains("WARN"), "{logged}");
         assert!(warnings[0].contains("outbound rate limit 5/200ms reached: sends wait"), "{logged}");
+    }
+
+    /// Garbled input that arrives together logs two warnings at most, however many stretches it's
+    /// skipped in: the first with its reason, then a total. Before logon, anyone can send it.
+    #[test]
+    fn garbled_input_warns_twice_at_most() {
+        let warnings_for = |input: &[u8]| {
+            let captured = Captured::default();
+            let sink = captured.clone();
+            let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || sink.clone()).finish();
+            // As in sends_waiting_for_the_outbound_window_warn_once.
+            let _second = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
+            let _guard = tracing::subscriber::set_default(subscriber);
+            let now = std::time::Instant::now();
+            let registry = Arc::new(SessionRegistry::new(Arc::new(crate::store::MemoryStorage::new())));
+            let config = SessionConfig::new("FIX.4.4", "GATEWAY");
+            let mut session = Session::acceptor(config, registry, Arc::new(Acker), now).unwrap().0;
+            let mut buf = input.to_vec();
+            assert!(!feed(&mut session, &mut buf, &mut Message::default(), now));
+            assert!(buf.len() <= 33, "only what may yet be a message is kept");
+            let logged = String::from_utf8(captured.0.lock().unwrap().clone()).unwrap();
+            logged.lines().filter(|line| line.contains("WARN")).map(String::from).collect::<Vec<_>>()
+        };
+        let one = warnings_for(b"junk");
+        assert_eq!(one.len(), 1, "{one:?}");
+        assert!(one[0].contains("discarding 4 garbled bytes: expected tag 8"), "{one:?}");
+        let many = warnings_for(&b"8=FIX".repeat(1_000));
+        assert_eq!(many.len(), 2, "{many:?}");
+        assert!(many[0].contains("discarding 5 garbled bytes: header field too long"), "{many:?}");
+        // All but the first, and the last 30 bytes, which may yet be a BeginString.
+        assert!(many[1].contains("discarded 993 more stretches of garbled input, 4965 bytes"), "{many:?}");
     }
 
     /// A log sink shared between a subscriber and the test that reads it.
