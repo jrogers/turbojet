@@ -4077,6 +4077,19 @@ mod operator_tests {
         assert_eq!(operate(&mut s, SequenceCommand::SetNextOutgoing(2), &h).0.unwrap(), numbers(2, 2));
     }
 
+    /// Refused before anything is sent or stored.
+    #[test]
+    fn numbers_past_the_limit_are_refused() {
+        let h = Harness::new();
+        let mut s = h.logged_on();
+        for command in [SequenceCommand::SetNextIncoming, SequenceCommand::SetNextOutgoing] {
+            let (result, out) = operate(&mut s, command(MAX_NEXT_SEQ_NUM + 1), &h);
+            assert!(matches!(result, Err(SequenceError::Invalid(_))), "{result:?}");
+            assert!(out.is_empty());
+            assert_eq!(numbers_after(&s), numbers(2, 2));
+        }
+    }
+
     #[test]
     fn next_incoming_can_be_set_either_way() {
         let h = Harness::new();
@@ -4260,6 +4273,40 @@ fn a_gap_fill_not_past_its_own_number_is_rejected() {
         assert_eq!(types(&s.recv(fill, h.t0)), ["Reject"]);
         assert_eq!(s.peer().log.next_incoming(), seq + 1);
     }
+}
+
+/// A SequenceReset in either mode to a number too near the last a `u64` holds is rejected, and the
+/// session carries on: applied, it would overflow the in-flight window and stop taking input. The
+/// highest allowed works.
+#[test]
+fn a_sequence_reset_past_the_limit_is_rejected() {
+    for new_seq_no in [MAX_NEXT_SEQ_NUM + 1, u64::MAX - DELIVERIES_PER_COMMIT, u64::MAX] {
+        let h = Harness::new();
+        let mut s = h.logged_on();
+        let reset = client(2, MsgType::SequenceReset).with(tags::NEW_SEQ_NO, new_seq_no);
+        let out = s.recv(reset, h.t0);
+        assert_eq!(types(&out), ["Reject"], "{new_seq_no}");
+        assert_eq!(sent(&out)[0].get(tags::REF_TAG_ID), Some("36"));
+        assert_eq!(s.peer().log.next_incoming(), 2, "a reset uses no number");
+        assert_eq!(types(&s.recv(gap_fill(2, new_seq_no), h.t0)), ["Reject"], "{new_seq_no}");
+        assert_eq!(s.peer().log.next_incoming(), 3, "a gap fill uses its own");
+        assert_eq!(types(&s.recv(order(3, "A"), h.t0)), ["ExecutionReport"]);
+    }
+    let h = Harness::new();
+    let mut s = h.logged_on();
+    assert!(s.recv(client(2, MsgType::SequenceReset).with(tags::NEW_SEQ_NO, MAX_NEXT_SEQ_NUM), h.t0).is_empty());
+    assert_eq!(types(&s.recv(order(MAX_NEXT_SEQ_NUM, "A"), h.t0)), ["ExecutionReport"]);
+    assert_eq!(types(&s.recv(order(MAX_NEXT_SEQ_NUM + 1, "B"), h.t0)), ["ExecutionReport"]);
+}
+
+/// A MsgSeqNum of `u64::MAX` is only a gap, never a number to count on from.
+#[test]
+fn the_highest_msg_seq_num_is_a_gap() {
+    let h = Harness::new();
+    let mut s = h.logged_on();
+    assert_eq!(types(&s.recv(order(u64::MAX, "Z"), h.t0)), ["ResendRequest"]);
+    assert_eq!(types(&s.recv(resend_of(order(2, "A")), h.t0)), ["ExecutionReport"]);
+    assert_eq!(s.peer().log.next_incoming(), 3);
 }
 
 #[test]

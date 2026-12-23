@@ -523,6 +523,14 @@ const MAX_RESEND_BATCH: u64 = 256;
 /// takes in one batch.
 pub(crate) const DELIVERIES_PER_COMMIT: u64 = 256;
 
+/// The highest next MsgSeqNum a SequenceReset or an operator may set. Counting on from it can't
+/// overflow in any session's lifetime, and the SQL stores' signed columns hold it. Without a limit,
+/// one near `u64::MAX` would leave the session waiting for a window past the last number, and
+/// it's stored, so reconnecting wouldn't help.
+pub(crate) const MAX_NEXT_SEQ_NUM: u64 = i64::MAX.cast_unsigned();
+
+const _: () = assert!(MAX_NEXT_SEQ_NUM < u64::MAX - DELIVERIES_PER_COMMIT);
+
 /// An operator's reply, held until the change it reports is committed.
 type HeldReply =
     (tokio::sync::oneshot::Sender<Result<SequenceNumbers, SequenceError>>, Result<SequenceNumbers, SequenceError>);
@@ -1489,7 +1497,9 @@ impl Session {
             SequenceCommand::Reset => return Err(SequenceError::Connected),
             SequenceCommand::RequestResend(from) => return self.operator_resend(from, now),
             SequenceCommand::SetNextOutgoing(seq)
-                if self.status == Status::Active && seq > self.peer().log.next_outgoing() =>
+                if self.status == Status::Active
+                    && seq > self.peer().log.next_outgoing()
+                    && seq <= MAX_NEXT_SEQ_NUM =>
             {
                 // Tell the counterparty to expect `seq` next, then skip to it. In gap-fill mode, under
                 // its own MsgSeqNum: a counterparty still filling a gap applies it in turn, after
@@ -2764,11 +2774,15 @@ impl Session {
             Err(e) => return self.reject_field(msg, e, now),
         };
         let expected = self.peer().log.next_incoming();
-        if reset.new_seq_no >= expected {
+        if (expected..=MAX_NEXT_SEQ_NUM).contains(&reset.new_seq_no) {
             info!(from = expected, to = reset.new_seq_no, "sequence reset");
             self.set_next_incoming(reset.new_seq_no, now);
         } else {
-            let text = format!("NewSeqNo {} is lower than expected {expected}", reset.new_seq_no);
+            let text = if reset.new_seq_no < expected {
+                format!("NewSeqNo {} is lower than expected {expected}", reset.new_seq_no)
+            } else {
+                format!("NewSeqNo {} is over {MAX_NEXT_SEQ_NUM}", reset.new_seq_no)
+            };
             self.reject(msg, Some(tags::NEW_SEQ_NO), Some(SessionRejectReason::ValueIsIncorrect), &text, now);
         }
     }
@@ -2776,7 +2790,7 @@ impl Session {
     fn on_gap_fill(&mut self, msg: &Message, seq_num: u64, now: Instant) {
         self.notify_admin(msg);
         match msg.parse::<SequenceReset>() {
-            Ok(fill) if fill.new_seq_no > seq_num => {
+            Ok(fill) if fill.new_seq_no > seq_num && fill.new_seq_no <= MAX_NEXT_SEQ_NUM => {
                 debug!(from = seq_num, to = fill.new_seq_no, "gap fill");
                 self.set_next_incoming(fill.new_seq_no, now);
             }
@@ -2784,13 +2798,15 @@ impl Session {
                 self.set_next_incoming(seq_num + 1, now);
                 match parsed {
                     Err(e) => self.reject_field(msg, e, now),
-                    Ok(_) => self.reject(
-                        msg,
-                        Some(tags::NEW_SEQ_NO),
-                        Some(SessionRejectReason::ValueIsIncorrect),
-                        "NewSeqNo(36) must be greater than MsgSeqNum(34)",
-                        now,
-                    ),
+                    Ok(fill) => {
+                        let text = if fill.new_seq_no <= seq_num {
+                            "NewSeqNo(36) must be greater than MsgSeqNum(34)"
+                        } else {
+                            "NewSeqNo(36) is too high"
+                        };
+                        let reason = Some(SessionRejectReason::ValueIsIncorrect);
+                        self.reject(msg, Some(tags::NEW_SEQ_NO), reason, text, now);
+                    }
                 }
             }
         }

@@ -16,6 +16,7 @@ use crate::fields::ApplVerID;
 use crate::message::Message;
 use crate::peer::ConnectionInfo;
 use crate::schedule::Clock;
+use crate::session::MAX_NEXT_SEQ_NUM;
 use crate::store::{Marks, MemoryStorage, Opened, SessionId, SessionStorage, StoredSession};
 use crate::sync::{AtomicBool, AtomicU8, AtomicU64, CachePadded, Mutex, MutexGuard, Ordering};
 
@@ -206,6 +207,9 @@ pub(crate) fn apply_sequence_command(
         SequenceCommand::Get => {}
         SequenceCommand::SetNextIncoming(0) | SequenceCommand::SetNextOutgoing(0) => {
             return Err(SequenceError::Invalid("sequence numbers start at 1".into()));
+        }
+        SequenceCommand::SetNextIncoming(seq) | SequenceCommand::SetNextOutgoing(seq) if seq > MAX_NEXT_SEQ_NUM => {
+            return Err(SequenceError::Invalid(format!("sequence numbers go up to {MAX_NEXT_SEQ_NUM}")));
         }
         SequenceCommand::SetNextIncoming(seq) => log.set_next_incoming(seq)?,
         SequenceCommand::SetNextOutgoing(seq) => {
@@ -1678,7 +1682,8 @@ impl<T> SessionHandle<T> {
     ///
     /// # Errors
     ///
-    /// [`SequenceError::Invalid`] for 0, or [`SequenceError::Storage`] if the store fails.
+    /// [`SequenceError::Invalid`] for 0 or a number over `i64::MAX`, or [`SequenceError::Storage`] if
+    /// the store fails.
     pub async fn set_next_incoming(&self, seq: u64) -> Result<SequenceNumbers, SequenceError> {
         self.sequence(SequenceCommand::SetNextIncoming(seq)).await
     }
@@ -1706,7 +1711,7 @@ impl<T> SessionHandle<T> {
     ///
     /// # Errors
     ///
-    /// [`SequenceError::Invalid`] for 0 or a number below the next one, or
+    /// [`SequenceError::Invalid`] for 0, a number below the next one or one over `i64::MAX`, or
     /// [`SequenceError::Storage`] if the store fails.
     pub async fn set_next_outgoing(&self, seq: u64) -> Result<SequenceNumbers, SequenceError> {
         self.sequence(SequenceCommand::SetNextOutgoing(seq)).await
