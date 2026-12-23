@@ -1,0 +1,5 @@
+# What CI's jobs and scripts/check.sh use. It overrides rustup's default toolchain, so a command
+# for another one names it: cargo +1.94 (the minimum supported Rust), cargo +nightly (fuzzing).
+[toolchain]
+channel = "stable"
+components = ["clippy", "rustfmt"]

@@ -91,7 +91,8 @@ jobs:
         with:
           components: rustfmt
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test --workspace --all-features --locked
+      # +1.94, as rust-toolchain.toml overrides the default toolchain.
+      - run: cargo +1.94 test --workspace --all-features --locked
 
   # The SQL stores (crates/turbojet-sql) on PostgreSQL, whose tests are skipped without a database;
   # the jobs above test them on SQLite. A PostgreSQL-only build too, which the matrix doesn't cover.
