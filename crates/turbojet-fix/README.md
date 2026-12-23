@@ -8,7 +8,7 @@ per field (in `tags`). Session-level messages are in `turbojet::admin`.
 
 ```toml
 [dependencies]
-turbojet-fix = { version = "0.13", features = ["fix42"] }
+turbojet-fix = { version = "0.14", features = ["fix42"] }
 ```
 
 ```rust
