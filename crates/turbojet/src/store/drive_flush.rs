@@ -133,7 +133,9 @@ mod apple {
             let dir = tempfile::tempdir().unwrap();
             let flush = DriveFlush::for_dir(dir.path()).unwrap();
             assert!(Arc::ptr_eq(&flush.0, &DriveFlush::for_dir(dir.path()).unwrap().0), "one per drive");
-            let before = flush.0.state.lock().unwrap().started;
+            // From here a drive of its own: other tests' stores flush the shared one, so what it
+            // has started and finished isn't only this test's.
+            let flush = DriveFlush(Arc::default());
             let threads = 16;
             std::thread::scope(|scope| {
                 for n in 0..threads {
@@ -150,7 +152,7 @@ mod apple {
                 }
             });
             let state = flush.0.state.lock().unwrap();
-            assert!(state.started - before <= threads * 4);
+            assert!(state.started <= threads * 4);
             assert!(!state.running && state.finished == state.started);
         }
     }
