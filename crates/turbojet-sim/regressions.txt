@@ -23,3 +23,4 @@
 1794021447416106212 operator skips queued for a paused initiator, aimed from numbers the pause had held still, asked twice for the same number, which the checker expected once (simulator bug)
 1794024722703358750 a resend rejected for OrigSendingTime after a clock stepped back, the receiver then crashing, came back marked possibly handled after the message that followed it, which the checker took for out of order (simulator bug)
 1794048097070416386 a zero grace period on a slow clock: the checker's deadline rounded to a nanosecond before the logout that started it (simulator bug)
+1797851592013079432 an order held at a crash, its resend rejected for OrigSendingTime after a clock stepped back, still expected back (simulator bug)

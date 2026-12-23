@@ -2271,9 +2271,12 @@ impl World {
                 }
             }
             // An order held when its process crashed came back, unless the sender's store has
-            // evicted it since.
+            // evicted it since, or it came back too late, or from a clock stepped back, and was
+            // rejected for that.
             let app = &self.nodes[side.other().index()].app;
-            if let Some(id) = app.unfinished(self.checker.committed(side)) {
+            let rejected =
+                |id: &str| self.checker.seq_of(side, id).is_some_and(|seq| self.checker.rejected_late(side, seq));
+            if let Some(id) = app.unfinished(self.checker.committed(side).filter(|id| !rejected(id))) {
                 return fail(format!("{:?} held {id} when it crashed, and never got it again", side.other()));
             }
             // As each store last recorded them (a disk store can't be opened while its session is).
