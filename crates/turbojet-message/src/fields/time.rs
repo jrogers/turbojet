@@ -200,6 +200,16 @@ impl fmt::Display for UtcTimestamp {
 impl FromFix for UtcTimestamp {
     fn from_fix(s: &str) -> Result<Self, ValueError> {
         let b = s.as_bytes();
+        let second = b.first_chunk::<17>();
+        if let Some(second) = second {
+            let (cached, unix_seconds) = PARSED_SECOND.get();
+            if cached == *second
+                && let Some((nanos, precision)) = parse_fraction(&b[17..])
+            {
+                let time = Timestamp::new(unix_seconds, nanos).map_err(|_| ValueError::Format)?;
+                return Ok(Self::new(time, precision));
+            }
+        }
         if b.len() < 9 || b[8] != b'-' {
             return Err(ValueError::Format);
         }
@@ -209,7 +219,35 @@ impl FromFix for UtcTimestamp {
             _ => return Err(ValueError::Format),
         };
         let instant = Offset::UTC.to_timestamp(date.to_datetime(time.time)).map_err(|_| ValueError::Format)?;
+        // Not a leap second, which needs its flag, nor one before 1970, whose fraction jiff counts
+        // the other way.
+        if let Some(second) = second
+            && !time.leap_second
+            && instant.as_second() > 0
+        {
+            PARSED_SECOND.set((*second, instant.as_second()));
+        }
         Ok(Self { time: instant, precision, leap_second: time.leap_second })
+    }
+}
+
+thread_local! {
+    /// The most recently parsed second on this thread: (`YYYYMMDD-HH:MM:SS`, Unix seconds). A busy
+    /// session is sent the same second many times, in SendingTime and in TransactTime. It starts
+    /// as bytes no `str` has, so nothing matches it.
+    static PARSED_SECOND: Cell<([u8; 17], i64)> = const { Cell::new(([0xFF; 17], 0)) };
+}
+
+/// The nanoseconds and precision of what follows `HH:MM:SS` in a UTCTimestamp: nothing, or a
+/// fraction of 1 to 9 digits.
+fn parse_fraction(b: &[u8]) -> Option<(i32, Precision)> {
+    match b {
+        [] => Some((0, Precision::Seconds)),
+        [b'.', digits @ ..] => {
+            let scale = 10u32.pow(9u32.checked_sub(u32::try_from(digits.len()).ok()?)?);
+            Some((narrow(number(digits)? * scale)?, Precision::from_digits(digits.len())))
+        }
+        _ => None,
     }
 }
 
@@ -840,6 +878,28 @@ mod tests {
             "",
         ] {
             assert_eq!(UtcTimestamp::from_fix(bad), Err(ValueError::Format), "{bad:?}");
+        }
+    }
+
+    /// A timestamp parses the same whether or not its second was the last one parsed, and so does
+    /// one that isn't a timestamp.
+    #[test]
+    fn the_parsed_second_cache_changes_nothing() {
+        let parsed = |s: &str| UtcTimestamp::from_fix(s).map(|t| (t.timestamp(), t.precision(), t.is_leap_second()));
+        let nuls = "\0".repeat(17);
+        assert_eq!(std::thread::spawn(move || UtcTimestamp::from_fix(&nuls)).join().unwrap(), Err(ValueError::Format));
+        for second in
+            ["20260927-03:20:48", "20161231-23:59:59", "20161231-23:59:60", "19691231-23:59:59", "19700101-00:00:00"]
+        {
+            for rest in
+                ["", ".5", ".544", ".544123", ".999999999", ".", ".1234567890", ".5x", ".5Z", "Z", " ", "0", ".+5"]
+            {
+                let text = format!("{second}{rest}");
+                let _ = ts("20200101-00:00:00");
+                let cold = parsed(&text);
+                let _ = ts(second);
+                assert_eq!(parsed(&text), cold, "{text:?}");
+            }
         }
     }
 

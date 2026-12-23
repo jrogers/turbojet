@@ -1127,6 +1127,12 @@ bundles one only where the platform has none), so they need no feature any more,
 a daylight-saving gap is moved to the gap's end by asking jiff for the zone's next transition, in
 place of a bisection.
 
+Parsing a `UtcTimestamp` caches the last second too (2026-12-23), since each message carries a
+SendingTime and most a TransactTime in the same second: when the first 17 bytes are the last ones
+parsed, only the fraction is read. On an Apple M3, parsing went from 12.7 to 6.9 ns, and, as medians
+of 8 rounds run alternately, order → ack wire to wire from 844 to 835 ns and the initiator taking
+in a report from 346 to 339 ns. Leap seconds and times before 1970 aren't cached.
+
 Profiling the decode of a FIX 4.2 NewOrderSingle into a reused message (2026-10-05) showed the
 per-field searches for SOH and `=` took about 38% of it and parsing tags about 20%; the CheckSum,
 summed by a loop the compiler already vectorises, about 2%. Each 64-byte chunk of the body is now

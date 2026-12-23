@@ -27,6 +27,8 @@ Notable changes to the published crates.
   time quadratic in its length to skip, before logon too: 120 ms for 64 KiB on an Apple M3, now
   under 1 ms. A BeginString or BodyLength field over 32 bytes is now garbled even when it arrives
   whole.
+- Parsing a `UtcTimestamp` in the same second as the last one parsed on the thread takes 6.9 ns,
+  from 12.7, on an Apple M3: 1% less time for an order handled wire to wire, and 2% for a report.
 - A `Message` notes which tags it may hold, a bit for each tag modulo 128, so looking up a tag it
   lacks needn't scan every field: the session does several times a message. An order handled wire
   to wire took 5% less time on an Apple M4 Pro; decoding took 1 to 3% more, and building a typed
