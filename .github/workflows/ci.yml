@@ -88,11 +88,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.94
+        id: toolchain
         with:
           components: rustfmt
       - uses: Swatinem/rust-cache@v2
-      # +1.94, as rust-toolchain.toml overrides the default toolchain.
-      - run: cargo +1.94 test --workspace --all-features --locked
+      # Named, as rust-toolchain.toml overrides the default toolchain, and as the action names it
+      # (1.94.1): for +1.94 rustup installs another, without rustfmt.
+      - run: cargo "+${{ steps.toolchain.outputs.name }}" test --workspace --all-features --locked
 
   # The SQL stores (crates/turbojet-sql) on PostgreSQL, whose tests are skipped without a database;
   # the jobs above test them on SQLite. A PostgreSQL-only build too, which the matrix doesn't cover.
