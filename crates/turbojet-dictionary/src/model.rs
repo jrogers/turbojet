@@ -67,26 +67,6 @@ impl fmt::Display for Version {
     }
 }
 
-#[cfg(test)]
-mod version_tests {
-    use super::*;
-
-    #[test]
-    fn versions_display() {
-        let numbered = |protocol, major, minor, service_pack, extension_pack| Version {
-            protocol,
-            release: Release::Numbered { major, minor, service_pack },
-            extension_pack,
-        };
-        assert_eq!(numbered(Protocol::Fix, 4, 4, 0, None).to_string(), "FIX 4.4");
-        assert_eq!(numbered(Protocol::Fix, 5, 0, 2, None).to_string(), "FIX 5.0 SP2");
-        assert_eq!(numbered(Protocol::Fixt, 1, 1, 0, None).to_string(), "FIXT 1.1");
-        assert_eq!(numbered(Protocol::Fix, 4, 2, 0, Some(310)).to_string(), "FIX 4.2 EP310");
-        let latest = Version { protocol: Protocol::Fix, release: Release::Latest, extension_pack: Some(312) };
-        assert_eq!(latest.to_string(), "FIX Latest EP312");
-    }
-}
-
 /// A field's data type. Types this crate doesn't know are kept as `Other`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -477,5 +457,25 @@ impl Dictionary {
                 self.collect_data_fields(members, pairs);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod version_tests {
+    use super::*;
+
+    #[test]
+    fn versions_display() {
+        let numbered = |protocol, major, minor, service_pack, extension_pack| Version {
+            protocol,
+            release: Release::Numbered { major, minor, service_pack },
+            extension_pack,
+        };
+        assert_eq!(numbered(Protocol::Fix, 4, 4, 0, None).to_string(), "FIX 4.4");
+        assert_eq!(numbered(Protocol::Fix, 5, 0, 2, None).to_string(), "FIX 5.0 SP2");
+        assert_eq!(numbered(Protocol::Fixt, 1, 1, 0, None).to_string(), "FIXT 1.1");
+        assert_eq!(numbered(Protocol::Fix, 4, 2, 0, Some(310)).to_string(), "FIX 4.2 EP310");
+        let latest = Version { protocol: Protocol::Fix, release: Release::Latest, extension_pack: Some(312) };
+        assert_eq!(latest.to_string(), "FIX Latest EP312");
     }
 }
