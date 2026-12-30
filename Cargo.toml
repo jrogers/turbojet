@@ -10,7 +10,7 @@ version = "0.14.0"
 edition = "2024"
 # sqlx 0.9 (turbojet-sql) needs 1.94. (DiskStorage's session locking, File::try_lock, needs 1.89.)
 rust-version = "1.94"
-license = "Apache-2.0"
+license = "MIT OR Apache-2.0"
 repository = "https://github.com/jrogers/turbojet"
 homepage = "https://jrogers.github.io/turbojet/"
 

@@ -4,7 +4,8 @@ description = "Prints and filters Turbojet's message log files, with FIX field n
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+# Not the workspace's MIT OR Apache-2.0: it embeds Apache-2.0 FIX Orchestra files (dictionaries/NOTICE).
+license = "Apache-2.0"
 repository.workspace = true
 homepage.workspace = true
 readme = "README.md"

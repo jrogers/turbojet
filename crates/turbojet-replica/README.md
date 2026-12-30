@@ -11,4 +11,4 @@ which instance is active and fences off the other. See the crate documentation, 
 [Storage and recovery](https://github.com/jrogers/turbojet/blob/main/docs/guide/storage.md#a-hot-standby)
 in the guide.
 
-Licensed under Apache-2.0.
+Licensed under either of Apache-2.0 or MIT, at your option.

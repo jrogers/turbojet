@@ -6,7 +6,7 @@
   <a href="https://crates.io/crates/turbojet"><img src="https://img.shields.io/crates/v/turbojet" alt="crates.io"></a>
   <a href="https://docs.rs/turbojet"><img src="https://img.shields.io/docsrs/turbojet" alt="docs.rs"></a>
   <a href="https://github.com/jrogers/turbojet/actions/workflows/ci.yml"><img src="https://github.com/jrogers/turbojet/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
-  <a href="#license"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License: Apache-2.0"></a>
+  <a href="#license"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue" alt="License: MIT OR Apache-2.0"></a>
 </p>
 
 <p align="center">
@@ -302,11 +302,18 @@ dependency's licence and known advisories with `cargo deny` ([deny.toml](https:/
 
 ## License
 
-Licensed under the Apache License, Version 2.0 ([LICENSE](https://github.com/jrogers/turbojet/blob/main/LICENSE) or
-<http://www.apache.org/licenses/LICENSE-2.0>).
+Licensed under either of
+
+- Apache License, Version 2.0 ([LICENSE-APACHE](https://github.com/jrogers/turbojet/blob/main/LICENSE-APACHE) or
+  <http://www.apache.org/licenses/LICENSE-2.0>)
+- MIT license ([LICENSE-MIT](https://github.com/jrogers/turbojet/blob/main/LICENSE-MIT) or
+  <http://opensource.org/licenses/MIT>)
+
+at your option, except `turbojet-fix` and `turbojet-log`, which are under the Apache License only:
+they're generated from, or include, the FIX Orchestra files below.
 
 Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in
-the work by you, as defined in the Apache-2.0 license, shall be licensed as above, without any
+the work by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any
 additional terms or conditions.
 
 ### Third-party data

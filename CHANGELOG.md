@@ -2,6 +2,13 @@
 
 Notable changes to the published crates.
 
+## Unreleased
+
+- **Changed:** the crates are licensed under MIT or Apache-2.0, at your option, rather than Apache-2.0
+  alone. `turbojet-fix` and `turbojet-log` stay under Apache-2.0 only, as they're generated from, or
+  include, Apache-2.0 FIX Orchestra files.
+- `turbojet-config` and `turbojet-message` include the licence texts, as the other crates do.
+
 ## 0.14.0 (2026-12-23)
 
 ### `turbojet`

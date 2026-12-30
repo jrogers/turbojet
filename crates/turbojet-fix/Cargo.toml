@@ -4,7 +4,8 @@ description = "FIX 4.0 to 5.0 SP2 application messages for Turbojet, generated f
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+# Not the workspace's MIT OR Apache-2.0: generated from Apache-2.0 FIX Orchestra files (NOTICE).
+license = "Apache-2.0"
 repository.workspace = true
 homepage.workspace = true
 readme = "README.md"
