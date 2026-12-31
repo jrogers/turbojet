@@ -8,6 +8,8 @@ Notable changes to the published crates.
   alone. `turbojet-fix` and `turbojet-log` stay under Apache-2.0 only, as they're generated from, or
   include, Apache-2.0 FIX Orchestra files.
 - `turbojet-config` and `turbojet-message` include the licence texts, as the other crates do.
+- **Fixed:** docs.rs has `turbojet-fix`'s documentation again, for every version but `fixlatest`:
+  since 0.12.4 its build there had run out of memory.
 
 ## 0.14.0 (2026-12-23)
 

@@ -6,6 +6,10 @@ version, each behind a feature of the same name: `fix40`, `fix41`, `fix42`, `fix
 an enum per enumerated field, a struct per message and repeating-group entry, and a tag constant
 per field (in `tags`). Session-level messages are in `turbojet::admin`.
 
+The documentation on docs.rs leaves out `fixlatest`, which is too large to build there. To read
+it, run `cargo doc -p turbojet-fix --features fixlatest --open` in a project that depends on this
+crate.
+
 ```toml
 [dependencies]
 turbojet-fix = { version = "0.14", features = ["fix42"] }

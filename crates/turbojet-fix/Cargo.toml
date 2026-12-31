@@ -1,6 +1,6 @@
 [package]
 name = "turbojet-fix"
-description = "FIX 4.0 to 5.0 SP2 application messages for Turbojet, generated from the official FIX data"
+description = "FIX 4.0 to 5.0 SP2 and FIX Latest application messages for Turbojet, generated from the official FIX data"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -42,8 +42,9 @@ turbojet-message.workspace = true
 turbojet = { path = "../turbojet", features = ["validation"] }
 turbojet-dictionary.workspace = true
 
+# Every version but fixlatest: with it, rustdoc needs more memory than docs.rs gives a build.
 [package.metadata.docs.rs]
-all-features = true
+features = ["fix40", "fix41", "fix42", "fix43", "fix44", "fix50", "fix50sp1", "fix50sp2"]
 
 [lints]
 workspace = true
