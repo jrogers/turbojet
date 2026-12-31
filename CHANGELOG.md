@@ -2,14 +2,14 @@
 
 Notable changes to the published crates.
 
-## Unreleased
+## 0.14.1 (2026-12-31)
 
 - **Changed:** the crates are licensed under MIT or Apache-2.0, at your option, rather than Apache-2.0
   alone. `turbojet-fix` and `turbojet-log` stay under Apache-2.0 only, as they're generated from, or
   include, Apache-2.0 FIX Orchestra files.
 - `turbojet-config` and `turbojet-message` include the licence texts, as the other crates do.
-- **Fixed:** docs.rs has `turbojet-fix`'s documentation again, for every version but `fixlatest`:
-  since 0.12.4 its build there had run out of memory.
+- **Fixed:** `turbojet-fix`'s documentation on docs.rs leaves out `fixlatest`, with which its build
+  there had run out of memory since 0.12.4, leaving no documentation for any version.
 
 ## 0.14.0 (2026-12-23)
 
