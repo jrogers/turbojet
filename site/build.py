@@ -57,6 +57,7 @@ def main(book: Path, out: Path, ref: str) -> None:
 
     out.mkdir(parents=True, exist_ok=True)
     shutil.copy(ROOT / "docs" / "assets" / "logo.svg", out / "logo.svg")
+    shutil.copy(ROOT / "docs" / "assets" / "social.png", out / "social.png")
     page = (ROOT / "site" / "index.html").read_text()
     page = page.replace("{{version}}", version())
     page = page.replace("{{quickstart}}", highlight(quickstart()))
@@ -211,7 +212,7 @@ def figures() -> dict[str, str]:
     _, benchmarks = linux_table("| Benchmark")
     _, network = linux_table("| sessions × orders a second")
     return {
-        "order_to_ack": cell(benchmarks, "Session: order → ack, wire to wire", 1),
+        "order_to_ack": cell(benchmarks, "Session: order → ack, bytes in to bytes out", 1),
         "round_trip": cell(network, "1 × 1,000", 1),
         "scenarios_passed": passed.group(1),
         "scenarios": passed.group(2),

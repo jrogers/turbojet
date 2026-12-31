@@ -12,7 +12,7 @@ flowchart LR
     codegen[turbojet-codegen<br/>dictionaries and SBE schemas to Rust]
     message[turbojet-message<br/>Message, fields, codec, macros]
     engine[turbojet<br/>the engine]
-    fix[turbojet-fix<br/>FIX 4.0 to 5.0 SP2 messages]
+    fix[turbojet-fix<br/>FIX 4.0 to 5.0 SP2 and FIX Latest messages]
     config[turbojet-config<br/>sessions files]
     sql[turbojet-sql]
     replica[turbojet-replica<br/>hot standby]

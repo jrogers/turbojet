@@ -4,8 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Turbojet: a FIX engine in Rust</title>
-<meta name="description" content="Turbojet is a FIX engine in Rust for electronic trading: codec, session layer, storage, acceptor and initiator, with typed messages for FIX 4.0 to 5.0 SP2, SBE and FIXP, and FAST.">
+<meta name="description" content="Turbojet is a FIX engine in Rust for electronic trading: codec, session layer, storage, acceptor and initiator, with typed messages for FIX 4.0 to 5.0 SP2 and FIX Latest, SBE and FIXP, and FAST.">
 <link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="canonical" href="https://jrogers.github.io/turbojet/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://jrogers.github.io/turbojet/">
+<meta property="og:title" content="Turbojet: a FIX engine in Rust">
+<meta property="og:description" content="Codec, sessions, storage, acceptors and initiators for FIX 4.0 to FIX Latest, with typed messages. SBE, FIXP and FAST too.">
+<meta property="og:image" content="https://jrogers.github.io/turbojet/social.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="Turbojet: a FIX engine in Rust">
+<meta name="twitter:card" content="summary_large_image">
 <style>
   :root {
     --ink: #15171c;
@@ -177,7 +187,7 @@
         FIX is the messaging standard of electronic trading: brokers, exchanges and investment
         firms send each other orders, quotes and executions over it in real time. Turbojet gives
         you its codec, sessions, storage, and TCP and TLS acceptors and initiators, with typed messages
-        for FIX 4.0 to 5.0 SP2 generated from the official FIX data. SBE and FIXP for binary order
+        for FIX 4.0 to 5.0 SP2 and FIX Latest generated from the official FIX data. SBE and FIXP for binary order
         entry, and FAST for market data.
       </p>
       <div class="actions">
@@ -195,7 +205,7 @@
 
 <div class="figures">
   <div class="wrap">
-    <div class="figure"><strong>{{order_to_ack}}</strong><span>an order to its acknowledgement, wire to wire, through the session</span></div>
+    <div class="figure"><strong>{{order_to_ack}}</strong><span>of engine time from an order's bytes in to its acknowledgement's bytes out</span></div>
     <div class="figure"><strong>{{round_trip}}</strong><span>an order and its acknowledgement between two Linux machines</span></div>
     <div class="figure"><strong>0</strong><span>allocations per order to decode, run the session and reply</span></div>
     <div class="figure"><strong>{{scenarios_passed}} / {{scenarios}}</strong><span>of QuickFIX's scripted session scenarios pass</span></div>
@@ -281,7 +291,7 @@
     <p class="sub">Take the engine alone, or the pieces around it.</p>
     <div class="grid">
       <a class="card crate" href="https://crates.io/crates/turbojet"><code>turbojet</code><p>The engine: codec, sessions, stores, transports, SBE, FIXP and (feature <code>fast</code>) FAST.</p></a>
-      <a class="card crate" href="https://crates.io/crates/turbojet-fix"><code>turbojet-fix</code><p>Every FIX 4.0 to 5.0 SP2 application message, group and enum, a feature per version.</p></a>
+      <a class="card crate" href="https://crates.io/crates/turbojet-fix"><code>turbojet-fix</code><p>Every FIX 4.0 to 5.0 SP2 and FIX Latest application message, group and enum, a feature per version.</p></a>
       <a class="card crate" href="https://crates.io/crates/turbojet-config"><code>turbojet-config</code><p>An acceptor and initiators from a TOML file, reloaded while running.</p></a>
       <a class="card crate" href="https://crates.io/crates/turbojet-sql"><code>turbojet-sql</code><p>Session storage in SQLite or PostgreSQL, with leases between gateways.</p></a>
       <a class="card crate" href="https://crates.io/crates/turbojet-replica"><code>turbojet-replica</code><p>A hot standby that takes sessions over with no sequence gap and no resend storm.</p></a>

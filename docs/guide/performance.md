@@ -215,15 +215,16 @@ write-combined; mapped uncached, as the stock `vfio-pci` does, it was slower tha
 `c8id`.
 
 On AWS c9gd.2xlarge (Graviton5), Linux 7.0, jemalloc: the benchmarks in one process, criterion
-medians, temporary files on the instance storage.
+medians, temporary files on the instance storage. Bytes in to bytes out is the engine's own work,
+without sockets or the network.
 
 | Benchmark | Time | Rate |
 |---|---|---|
 | Decode NewOrderSingle (169 B): into a new message / a reused one | 208 ns / 187 ns | 777 / 860 MiB/s |
 | Encode ExecutionReport (209 B) | 61 ns | 3.2 GiB/s |
 | Typed parse NewOrderSingle, borrowed (no groups / with 3 allocations) | 36 ns / 57 ns | |
-| Session: order → ack, wire to wire (decode + session, which encodes) | 1.17 µs | 858k msg/s |
-| Session: an initiator taking in an ExecutionReport, wire to `on_message` | 457 ns | 2.19M msg/s |
+| Session: order → ack, bytes in to bytes out (decode + session, which encodes) | 1.17 µs | 858k msg/s |
+| Session: an initiator taking in an ExecutionReport, bytes in to `on_message` | 457 ns | 2.19M msg/s |
 | Store a sent message and commit it: memory / disk / disk + fsync | 26 ns / 602 ns / 49 µs | |
 | Round trip over localhost TCP, one at a time, replying from `on_message` | 8.8 µs | 114k/s |
 | The same, both ends spinning (`run_spinning`) | 7.5 µs | 134k/s |
@@ -239,8 +240,8 @@ The same on c8id.2xlarge (Xeon 6975P, Granite Rapids):
 |---|---|---|
 | Decode NewOrderSingle (169 B): into a new message / a reused one | 284 ns / 268 ns | 568 / 602 MiB/s |
 | Encode ExecutionReport (209 B) | 59 ns | 3.3 GiB/s |
-| Session: order → ack, wire to wire (decode + session, which encodes) | 1.35 µs | 739k msg/s |
-| Session: an initiator taking in an ExecutionReport, wire to `on_message` | 594 ns | 1.68M msg/s |
+| Session: order → ack, bytes in to bytes out (decode + session, which encodes) | 1.35 µs | 739k msg/s |
+| Session: an initiator taking in an ExecutionReport, bytes in to `on_message` | 594 ns | 1.68M msg/s |
 | Store a sent message and commit it: memory / disk / disk + fsync | 23 ns / 508 ns / 160 µs | |
 | Round trip over localhost TCP, one at a time, replying from `on_message` | 8.5 µs | 118k/s |
 | The same, both ends spinning (`run_spinning`) | 9.0 µs | 111k/s |
@@ -260,8 +261,8 @@ November 2026 (the session rows December). Over localhost only.
 | Decode NewOrderSingle (169 B): into a new message / a reused one | 160 ns / 133 ns | 1,006 / 1,215 MiB/s |
 | Encode ExecutionReport (209 B) | 46 ns | 4.2 GiB/s |
 | Typed parse NewOrderSingle, borrowed (no groups / with 3 allocations) | 25 ns / 41 ns | |
-| Session: order → ack, wire to wire (decode + session, which encodes) | 752 ns | 1.33M msg/s |
-| Session: an initiator taking in an ExecutionReport, wire to `on_message` | 305 ns | 3.28M msg/s |
+| Session: order → ack, bytes in to bytes out (decode + session, which encodes) | 752 ns | 1.33M msg/s |
+| Session: an initiator taking in an ExecutionReport, bytes in to `on_message` | 305 ns | 3.28M msg/s |
 | Store a sent message and commit it: memory / disk / disk + fsync | 12 ns / 1.5 µs / 3.9 ms | |
 | Round trip over localhost TCP, one at a time, replying from `on_message` | 11.6 µs | 86k/s |
 | The same, both ends spinning (`run_spinning`) | 8.8 µs | 113k/s |

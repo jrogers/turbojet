@@ -1683,8 +1683,8 @@ how the compiler happens to partition the crate.
 | Typed build ExecutionReport | 146 ns | |
 | Format a timestamp (same second / new second) | 6.3 ns / 16 ns | |
 | Session: order → ack, no I/O, encoded reply (memory store) | 565 ns | 1.77M msg/s |
-| Session: order → ack, wire to wire (decode + session, which encodes) | 718 ns | 1.39M msg/s |
-| Session: an initiator taking in an ExecutionReport, wire to `on_message` | 296 ns | 3.38M msg/s |
+| Session: order → ack, bytes in to bytes out (decode + session, which encodes) | 718 ns | 1.39M msg/s |
+| Session: an initiator taking in an ExecutionReport, bytes in to `on_message` | 296 ns | 3.38M msg/s |
 | Store a sent message and commit it: memory / disk / disk + fsync | 12 ns / 1.5 µs / 3.9 ms | |
 | Store a sent message, 100 per commit: disk / disk + fsync | 37 ns / 39 µs | |
 | Store a sent message and commit it: SQLite / SQLite synced / PostgreSQL | 66 µs / 4.1 ms / 184 µs | |

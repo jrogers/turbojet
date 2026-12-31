@@ -27,7 +27,7 @@ exchanges and investment firms send each other orders, quotes and executions ove
 time.
 
 **Turbojet** is a FIX engine in Rust, on tokio: codec, session layer, storage, `Acceptor` and
-`Initiator`, with typed messages for FIX 4.0 to 5.0 SP2, FIXT.1.1 sessions, and SBE, FIXP and
+`Initiator`, with typed messages for FIX 4.0 to 5.0 SP2 and FIX Latest, FIXT.1.1 sessions, and SBE, FIXP and
 FAST for binary venues. It puts **safety first, then performance, then developer experience**: a
 bug in a FIX engine can send a duplicate order or lose a fill.
 
@@ -38,8 +38,9 @@ bug in a FIX engine can send a duplicate order or lose a fill.
   [Tiger Style](https://github.com/tigerbeetle/tigerbeetle/blob/main/docs/TIGER_STYLE.md).
 - **Interoperable.** CI runs sessions against QuickFIX/J and QuickFIX/n in both roles, on FIX
   4.2 to 5.0 SP2, over TLS and through a proxy that loses, garbles and delays messages.
-- **Fast.** An order to its acknowledgement takes about a microsecond wire to wire, and decoding, the
-  session and encoding allocate nothing ([Benchmarks](#benchmarks)).
+- **Fast.** The engine takes about a microsecond from an order's bytes in to its acknowledgement's
+  bytes out, sockets and network not included, and decoding, the session and encoding allocate
+  nothing ([Benchmarks](#benchmarks)).
 - **Embeddable.** A library, not a server. Every layer is public, from the codec through the
   sans-IO session to the transports, and stores, clocks and transports can be replaced.
 - **Pure Rust.** No `unsafe` in the engine. The only C and assembly are in AWS-LC (through `aws-lc-rs`),
@@ -53,7 +54,7 @@ and showing a message's fields ([Examples](#examples)).
 | Crate | |
 |---|---|
 | [`turbojet`](https://github.com/jrogers/turbojet/tree/main/crates/turbojet) | The engine: codec, sessions, stores, acceptor and initiator, FIXP sessions, FAST (`fast` feature), message logs |
-| [`turbojet-fix`](https://github.com/jrogers/turbojet/tree/main/crates/turbojet-fix) | Every FIX 4.0 to 5.0 SP2 application message, generated from the FIX Trading Community's data, a feature per version |
+| [`turbojet-fix`](https://github.com/jrogers/turbojet/tree/main/crates/turbojet-fix) | Every FIX 4.0 to 5.0 SP2 and FIX Latest application message, generated from the FIX Trading Community's data, a feature per version |
 | [`turbojet-message`](https://github.com/jrogers/turbojet/tree/main/crates/turbojet-message) | `Message`, the field types, the codec and the macros typed messages are written in, re-exported by `turbojet` |
 | [`turbojet-dictionary`](https://github.com/jrogers/turbojet/tree/main/crates/turbojet-dictionary), [`turbojet-codegen`](https://github.com/jrogers/turbojet/tree/main/crates/turbojet-codegen) | Load Orchestra or QuickFIX XML with a venue's changes, and generate typed messages or SBE codecs from it |
 | [`turbojet-sql`](https://github.com/jrogers/turbojet/tree/main/crates/turbojet-sql) | Session state in SQLite or PostgreSQL, with leases so instances can share a database |
@@ -253,14 +254,15 @@ between the same machines.
 | tokio's driver, 1,000 orders a second | 36 µs | 43 µs | 60 µs |
 | spinning, 1,000 orders a second | 24 µs | 29 µs | 46 µs |
 
-In one process on one of them, criterion medians:
+In one process on one of them, criterion medians. Bytes in to bytes out is the engine's own work,
+without sockets or the network:
 
 | Benchmark | Time | Rate |
 |---|---|---|
 | Decode NewOrderSingle (169 B): into a new message / a reused one | 208 ns / 187 ns | 777 / 860 MiB/s |
 | Encode ExecutionReport (209 B) | 61 ns | 3.2 GiB/s |
-| Session: order → ack, wire to wire (decode + session, which encodes) | 1.17 µs | 858k msg/s |
-| Session: an initiator taking in an ExecutionReport, wire to `on_message` | 457 ns | 2.19M msg/s |
+| Session: order → ack, bytes in to bytes out (decode + session, which encodes) | 1.17 µs | 858k msg/s |
+| Session: an initiator taking in an ExecutionReport, bytes in to `on_message` | 457 ns | 2.19M msg/s |
 | Store a sent message and commit it: memory / disk / disk + fsync | 26 ns / 602 ns / 49 µs | |
 | Round trip over localhost TCP, one at a time, replying from `on_message` | 8.8 µs | 114k/s |
 
@@ -270,7 +272,7 @@ Round trips go initiator → acceptor application → initiator, with a store th
 messages. [DESIGN.md](https://github.com/jrogers/turbojet/blob/main/docs/DESIGN.md#current-numbers) has every benchmark, what
 each measures, and their history.
 
-A test counts heap allocations per order → ack, wire to wire, by stage, and fails CI if any count
+A test counts heap allocations per order → ack, bytes in to bytes out, by stage, and fails CI if any count
 changes (`cargo test -p turbojet --test allocations -- --nocapture`):
 
 | Stage | Allocations | Reallocs | Bytes |
@@ -289,7 +291,8 @@ The memory store copies each message it keeps.
 
 - Resends read the disk store on the connection task, and opening a session's store scans its
   segments (up to 1 GiB by default) there.
-- Typed messages come for FIX 4.0, 4.1, 4.2, 4.3, 4.4, 5.0, 5.0 SP1 and 5.0 SP2; other versions need `turbojet-codegen`,
+- Typed messages come for FIX 4.0, 4.1, 4.2, 4.3, 4.4, 5.0, 5.0 SP1, 5.0 SP2 and
+  FIX Latest; other versions need `turbojet-codegen`,
   or `fix_message!` for messages defined by hand.
 - FIXP sessions run standard FIXP only: not yet a venue's dialect.
 - FAST is a codec only, for FAST 1.1; receiving a feed is the application's.
