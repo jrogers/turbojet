@@ -10,7 +10,8 @@ is the overview of how the pieces fit, [DESIGN.md](docs/DESIGN.md) says how it's
 
 `scripts/check.sh` runs the per-push CI checks (fmt, cargo-deny, clippy and tests for each feature combination,
 rustdoc with `-D warnings`, the fuzz crate's lints and regression inputs, the codegen diff). Run it before calling work
-done or committing it; it takes about 3 minutes warm. `--interop` adds the QuickFIX/J and QuickFIX/n tests and
+done, on the committed tree: `scripts/merge.sh` takes only a commit it passed on with nothing
+uncommitted. It takes about 3 minutes warm. `--interop` adds the QuickFIX/J and QuickFIX/n tests and
 `--msrv` the 1.94 tests. Read its exit status before acting on it. A timing assertion has to hold on a
 loaded machine (two checks at once, say): bound waits from below, and from above only well short of
 the timeout it guards against. While iterating, narrower runs are fine:
@@ -28,7 +29,8 @@ TURBOJET_SOAK=60 cargo test -p turbojet-interop --release --test soak -- --test-
 scripts/site.sh [--serve]                                   # the website, into target/site (mdbook, mdbook-mermaid)
 ```
 
-Features: `tls`, `pkcs12`, `metrics`, `tz`, `validation`, `gzip`, `fast`. Feature-gated code only builds when its feature is
+Features: `tls`, `pkcs12`, `metrics`, `validation`, `gzip`, `fast`, `conformance` (the storage test
+suite), and `tz`, which does nothing and is kept so old manifests build. Feature-gated code only builds when its feature is
 on, so check with `--all-features` and `--no-default-features` at least.
 
 ## Things that bite
@@ -36,6 +38,8 @@ on, so check with `--all-features` and `--no-default-features` at least.
 - **Generated code.** `crates/turbojet-fix/src/fix*/` come from
   `turbojet-codegen` and `dictionaries/orchestra`. Don't edit them by hand: change the generator or
   the `scripts/codegen.sh` arguments, rerun the script and commit its output. CI fails on a diff.
+  The script also writes `crates/turbojet/src/fixp/messages.rs`, `crates/turbojet/tests/sbe/*.rs`
+  and `crates/turbojet-python/python/turbojet/tags.py`.
 - **The fuzz crate** (`crates/turbojet/fuzz`) is outside the workspace with its own `Cargo.lock`.
   Workspace commands don't see it. A version bump or API change must also update it, or the
   `fuzz-build` job fails.
@@ -99,10 +103,12 @@ on, so check with `--all-features` and `--no-default-features` at least.
    bump, also the versions the docs tell users to depend on (README.md, `crates/turbojet-fix/README.md`,
    the crate docs and the guide's first chapter): `git grep -E 'turbojet[a-z-]* = (\{ version = )?"0\.' -- '*.md' '*.rs'`.
 2. Date the changelog's `## Unreleased` heading: `## 0.6.0 (2026-11-02)`.
-3. `scripts/check.sh --msrv --semver --python`, then `cargo publish --workspace --dry-run`.
-4. Commit ("Release 0.6.0") and push. The maintainer runs `cargo publish --workspace` (it needs
+3. Commit ("Release 0.6.0"), then `scripts/check.sh --msrv --semver --python` and
+   `cargo publish --workspace --dry-run` on that commit.
+4. Push once both pass. The maintainer runs `cargo publish --workspace` (it needs
    their crates.io token); log it to a file rather than a pipe, since a filter that exits early
    kills the publish.
-5. `scripts/github-release.sh 0.6.0`: tags the release commit `v0.6.0` and makes a GitHub release
+5. `scripts/github-release.sh 0.6.0 COMMIT`: tags the release commit `v0.6.0` (HEAD if COMMIT is
+   left out, which is wrong once `main` has moved on) and makes a GitHub release
    of it, with the changelog's section as its notes. Pushing the tag also deploys the website
    (`.github/workflows/site.yml`), built from the tag's docs.
