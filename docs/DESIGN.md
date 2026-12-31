@@ -1330,10 +1330,11 @@ frequency may differ.
 
 `benches/sessions.rs` runs N sessions against one acceptor on one multi-threaded runtime, each
 keeping 1,000 orders in flight, both ends storing in a shared `MemoryStorage`. On an M4 Pro (8
-performance and 4 efficiency cores, 2026-10-18, `--quick`): 0.61M orders a second with 1 session,
-1.22M with 2, 2.29M with 4, 3.37M with 8, then 3.44M and 3.69M with 16 and 32. Up to 4 sessions,
-8 connections on 8 performance cores, each session keeps 94% of what one alone manages; it levels
-off from 8, 16 connections on 12 cores. An M3 (4 + 4 cores, 2026-10-09) levelled off at 4 the
+performance and 4 efficiency cores, 2026-12-31, one run): 0.67M orders a second with 1 session,
+1.61M with 2, 2.76M with 4, 3.64M with 8, then 3.60M and 3.49M with 16 and 32. Up to 4 sessions,
+8 connections on 8 performance cores, each session manages at least what one alone does; it levels
+off from 8, 16 connections on 12 cores. On 2026-10-18 (`--quick`) it was 0.61M, 1.22M, 2.29M, 3.37M,
+3.44M and 3.69M. An M3 (4 + 4 cores, 2026-10-09) levelled off at 4 the
 same way, at 2.12M to 2.24M.
 
 Shared data costs little. Sampled at 8 sessions, the only cross-core waiting is in the system
@@ -1668,42 +1669,42 @@ Run with `cargo bench -p turbojet --all-features` (about 13 minutes); `cargo ben
 M4 Pro's; the guide's performance chapter has Linux servers' (see [On Linux](#on-linux)), and the
 README a selection of those.
 
-Apple M4 Pro (8 performance and 4 efficiency cores), macOS 27, Rust 1.98.1; criterion medians.
+Apple M4 Pro (8 performance and 4 efficiency cores), macOS 27.3, Rust 1.101.0; criterion medians.
 Benchmarks build with one codegen unit and fat LTO (`[profile.bench]`), so results don't shift with
 how the compiler happens to partition the crate.
 
 | Benchmark | Time | Rate |
 |---|---|---|
-| Decode NewOrderSingle (169 B): into a new message / a reused one | 164 ns / 134 ns | 983 / 1,203 MiB/s |
+| Decode NewOrderSingle (169 B): into a new message / a reused one | 161 ns / 134 ns | 1,003 / 1,207 MiB/s |
 | Encode NewOrderSingle (169 B) | 40 ns | 3.9 GiB/s |
 | Encode ExecutionReport (209 B) | 46 ns | 4.2 GiB/s |
-| Typed parse NewOrderSingle, borrowed (no groups / with 3 allocations) | 25 ns / 41 ns | |
-| Typed parse NewOrderSingle, owned (no groups / with 3 allocations) | 112 ns / 176 ns | |
-| Typed parse FIX 4.4 NewOrderSingle with nested groups (363 B): borrowed / reading every entry / owned | 85 ns / 557 ns / 470 ns | |
-| Typed build ExecutionReport | 146 ns | |
-| Format a timestamp (same second / new second) | 6.3 ns / 16 ns | |
-| Session: order → ack, no I/O, encoded reply (memory store) | 565 ns | 1.77M msg/s |
-| Session: order → ack, bytes in to bytes out (decode + session, which encodes) | 718 ns | 1.39M msg/s |
-| Session: an initiator taking in an ExecutionReport, bytes in to `on_message` | 296 ns | 3.38M msg/s |
-| Store a sent message and commit it: memory / disk / disk + fsync | 12 ns / 1.5 µs / 3.9 ms | |
-| Store a sent message, 100 per commit: disk / disk + fsync | 37 ns / 39 µs | |
-| Store a sent message and commit it: SQLite / SQLite synced / PostgreSQL | 66 µs / 4.1 ms / 184 µs | |
-| Store a sent message, 100 per commit: SQLite / SQLite synced / PostgreSQL | 2.5 µs / 52 µs / 7.8 µs | |
-| Read a resend step of 256 back: disk / SQLite / PostgreSQL | 11.8 µs / 179 µs / 155 µs | |
-| SBE: encode a B3 NewOrderSingle (113 B) / tag=value NewOrderSingle (169 B), reused buffer | 6.6 ns / 29 ns | |
-| SBE: decode a B3 NewOrderSingle and read the order fields / tag=value, typed borrowed | 4.8 ns / 176 ns | |
-| FAST: decode a market data refresh of 1 / 10 / 50 entries into a reused message | 197 ns / 1.31 µs / 6.22 µs | |
-| FAST: encode the same refreshes | 277 ns / 1.88 µs / 8.16 µs | |
-| FIXP round trip over localhost TCP: one at a time, replying from `on_message` / 1,000 in flight | 16.1 µs | 4.33M msg/s |
-| Round trip over localhost TCP, one at a time | 30.7 µs | 32.5k/s |
-| Round trip over localhost TCP, one at a time, replying from `on_message` | 11.6 µs | 86k/s |
-| The same, both ends spinning (`run_spinning`) | 8.8 µs | 113k/s |
-| Round trip over localhost TCP, 1,000 in flight | | 1.07M msg/s |
-| Round trip over localhost TLS, one at a time | 31.4 µs | 31.9k/s |
-| Round trip over localhost TLS, one at a time, replying from `on_message` | 21.0 µs | 47.5k/s |
-| Round trip over localhost TLS, 1,000 in flight | | 968k msg/s |
-| Round trip, acceptor storing to disk: one at a time / 1,000 in flight | 33.3 µs | 964k msg/s |
-| Round trip, acceptor storing to disk + fsync: one at a time / 100 in flight | 4.3 ms | 15.0k msg/s |
+| Typed parse NewOrderSingle, borrowed (no groups / with 3 allocations) | 25 ns / 40 ns | |
+| Typed parse NewOrderSingle, owned (no groups / with 3 allocations) | 104 ns / 164 ns | |
+| Typed parse FIX 4.4 NewOrderSingle with nested groups (363 B): borrowed / reading every entry / owned | 85 ns / 557 ns / 482 ns | |
+| Typed build ExecutionReport | 141 ns | |
+| Format a timestamp (same second / new second) | 6.2 ns / 16 ns | |
+| Session: order → ack, no I/O, encoded reply (memory store) | 556 ns | 1.80M msg/s |
+| Session: order → ack, bytes in to bytes out (decode + session, which encodes) | 703 ns | 1.42M msg/s |
+| Session: an initiator taking in an ExecutionReport, bytes in to `on_message` | 282 ns | 3.55M msg/s |
+| Store a sent message and commit it: memory / disk / disk + fsync | 12 ns / 1.3 µs / 3.9 ms | |
+| Store a sent message, 100 per commit: disk / disk + fsync | 35 ns / 40 µs | |
+| Store a sent message and commit it: SQLite / SQLite synced / PostgreSQL | 66 µs / 4.4 ms / 137 µs | |
+| Store a sent message, 100 per commit: SQLite / SQLite synced / PostgreSQL | 2.4 µs / 54 µs / 6.2 µs | |
+| Read a resend step of 256 back: disk / SQLite / PostgreSQL | 12.6 µs / 171 µs / 146 µs | |
+| SBE: encode a B3 NewOrderSingle (113 B) / tag=value NewOrderSingle (169 B), reused buffer | 7.1 ns / 29 ns | |
+| SBE: decode a B3 NewOrderSingle and read the order fields / tag=value, typed borrowed | 4.8 ns / 178 ns | |
+| FAST: decode a market data refresh of 1 / 10 / 50 entries into a reused message | 184 ns / 1.27 µs / 5.99 µs | |
+| FAST: encode the same refreshes | 279 ns / 1.92 µs / 8.43 µs | |
+| FIXP round trip over localhost TCP: one at a time, replying from `on_message` / 1,000 in flight | 16.4 µs | 4.75M msg/s |
+| Round trip over localhost TCP, one at a time | 30.7 µs | 32.6k/s |
+| Round trip over localhost TCP, one at a time, replying from `on_message` | 9.4 µs | 106k/s |
+| The same, both ends spinning (`run_spinning`) | 8.9 µs | 113k/s |
+| Round trip over localhost TCP, 1,000 in flight | | 1.15M msg/s |
+| Round trip over localhost TLS, one at a time | 32.0 µs | 31.2k/s |
+| Round trip over localhost TLS, one at a time, replying from `on_message` | 21.3 µs | 47.0k/s |
+| Round trip over localhost TLS, 1,000 in flight | | 1.03M msg/s |
+| Round trip, acceptor storing to disk: one at a time / 1,000 in flight | 31.5 µs | 1.01M msg/s |
+| Round trip, acceptor storing to disk + fsync: one at a time / 100 in flight | 4.2 ms | 16.5k msg/s |
 
 Round trips are initiator → acceptor application → initiator application, using a store that
 discards messages (storage is measured separately), except the disk rows, where the acceptor
@@ -1717,9 +1718,8 @@ system calls. The SBE rows use B3's Binary
 Entrypoint schema; the FIXP rows carry its orders under FIXP 1.0 with recoverable flows, each end
 storing in memory. The FAST rows use the FAST specification's own incremental refresh template,
 each message following the one before. The SQL rows used PostgreSQL 18 on the same machine over
-TCP, and SQLite synced is `synchronous = FULL` with `fullfsync`, as `DiskStorage`'s fsync is. Rows
-were measured 2026-11-13, the timestamp rows 2026-12-03, the decode, typed build and session rows
-2026-12-20;
+TCP, and SQLite synced is `synchronous = FULL` with `fullfsync`, as `DiskStorage`'s fsync is. Every
+row was measured 2026-12-31;
 [Measurement history](#measurement-history) says what each was before.
 
 `tests/allocations.rs` counts heap allocations per order → ack, wire to wire, by stage, and fails if any stage's
@@ -1772,12 +1772,37 @@ bytes; ClOrdID, Symbol and Account here are kept inline.
 
 ### Measurement history
 
-[Current numbers](#current-numbers) has the latest. On 2026-12-20 the decode, typed build and session
+[Current numbers](#current-numbers) has the latest. Every row was re-measured 2026-12-31 on the same
+machine, on `main` at 572b297 with Rust 1.101.0 and macOS 27.3.1, under a load average of 1.4 to 2.9
+(6.9 as the SQL rows started, straight after the many-sessions runs): medians of two runs, of five
+for the round trips and nine for the TCP one replying from `on_message`, and one run for the SQL rows
+and resend steps, against a new PostgreSQL 18.7 database. Before, in the table's order: decoding
+164 / 134 ns, encoding 40 and 46 ns, typed parsing 25 / 41 ns borrowed and 112 / 176 ns owned, nested
+groups 85 / 557 / 470 ns, building 146 ns, timestamps 6.3 / 16 ns; the session 565 ns and 718 ns wire
+to wire, and the initiator taking in a report 296 ns; storing 12 ns / 1.5 µs / 3.9 ms one per commit
+and 37 ns / 39 µs at 100, SQLite / synced / PostgreSQL 66 µs / 4.1 ms / 184 µs and 2.5 / 52 / 7.8 µs,
+resend steps 11.8 / 179 / 155 µs; SBE 6.6 / 29 ns and 4.8 / 176 ns; FAST decoding 197 ns / 1.31 µs /
+6.22 µs and encoding 277 ns / 1.88 µs / 8.16 µs; FIXP 16.1 µs and 4.33M msg/s; TCP round trips
+30.7 µs, 11.6 µs from `on_message`, 8.8 µs spinning and 1.07M msg/s; TLS 31.4 µs, 21.0 µs and
+968k msg/s; the disk store 33.3 µs and 964k msg/s, and with fsync 4.3 ms and 15.0k msg/s.
+
+To tell Turbojet's changes from the toolchain's and the system's, 6d090f7 was built with Rust 1.101.0
+too and run alternately with 572b297 the same day, two rounds each. Faster since 6d090f7: owned typed
+parsing (113 to 105 ns, and 175 to 166 ns with 3 allocations), order → ack (591 to 559 ns), wire to
+wire (745 to 707 ns), the initiator (305 to 282 ns), and pipelining over TCP (1.07M to 1.16M msg/s),
+TLS (994k to 1.03M), FIXP (4.21M to 5.25M; 4.70M to 4.77M in the table's five runs) and with the disk
+store (991k to 1.02M). Both builds stored to disk in 1.3 µs, decoded the FAST refreshes in 185 ns /
+1.27 to 1.28 µs / 6.00 to 6.03 µs and encoded the SBE order in 7.1 to 7.3 ns, so those rows moved with
+the toolchain or the system, not Turbojet. The TCP round trip replying from `on_message` isn't known
+to be faster: all nine runs (9.2 to 9.6 µs) landed in the lower of the two modes described below, and
+6d090f7 took 9.8 and 10.0 µs beside 9.4 and 9.5.
+
+On 2026-12-20 the decode, typed build and session
 rows were measured alternately with `main` at 838c58c, two rounds each, with a load average of about
 2 (see [Parsing and encoding](#parsing-and-encoding)): order → ack took 573 ns before the
 encoded CompIDs, the same day. Before the tag filter, decoding took 160 /
 133 ns, building an ExecutionReport 142 ns, order → ack 598 to 603 ns, wire to wire 751 to 755 ns
-and the initiator 310 to 314 ns, against the table's 601, 752 and 305 ns from 2026-12-03.
+and the initiator 310 to 314 ns, against 601, 752 and 305 ns from 2026-12-03.
 
 Every row but the SQL rows and the resend steps
 was re-measured 2026-12-03 on the same machine, on `main` at 6d090f7; only the timestamp and session
@@ -1788,7 +1813,7 @@ rows are 4-5% faster. Run alternately with 12059cc, two rounds each: timestamps 
 9.2 ns and 16.1 against 27.4 ns, order → ack 606 to 609 against 636 to 639 ns, wire to wire 757 to
 765 against 791 ns, the initiator 310 to 312 against 321 to 322 ns. The other rows stayed within
 5%. The TCP round trip replying from `on_message` took 9.5 µs, one run, in the lower of the two
-modes the next paragraph describes, so its row is left at 11.6 µs.
+modes the next paragraph describes, so its row was left at 11.6 µs.
 
 Before that, every row was re-measured 2026-11-13 on the
 same machine, on `main` at 12059cc, the SQL rows against PostgreSQL 18.7. The round trips are
