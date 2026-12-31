@@ -297,6 +297,15 @@ The memory store copies each message it keeps.
 - FIXP sessions run standard FIXP only: not yet a venue's dialect.
 - FAST is a codec only, for FAST 1.1; receiving a feed is the application's.
 
+## AI involvement
+
+Most of Turbojet's code, tests and documentation was written with AI, under the maintainer's
+direction, and the commits it worked on name it as co-author. Judge the engine by its evidence,
+which you can run yourself: QuickFIX's acceptance scenarios, sessions against QuickFIX/J and
+QuickFIX/n, fuzzing, the deterministic simulator, and the
+[TLA+ models](https://github.com/jrogers/turbojet/tree/main/specs) of the replication protocol. None of
+that replaces production use, which it hasn't had yet.
+
 ## Releases and security
 
 Releases and what changed in each are in [CHANGELOG.md](https://github.com/jrogers/turbojet/blob/main/CHANGELOG.md). Report security problems
