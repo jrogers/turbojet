@@ -2,6 +2,15 @@
 
 Notable changes to the published crates.
 
+## Unreleased
+
+### `turbojet`
+
+- With rustls 0.23.49, which a `cargo update` brings, TLS (`tls`) prefers P-384 to X25519 for a
+  counterparty without the post-quantum X25519MLKEM768. An initiator's first message offers keys
+  for X25519MLKEM768 and P-384, no longer X25519, so connecting over TLS 1.3 to an acceptor that
+  has only X25519 takes one more round trip.
+
 ## 0.14.1 (2026-12-31)
 
 - **Changed:** the crates are licensed under MIT or Apache-2.0, at your option, rather than Apache-2.0

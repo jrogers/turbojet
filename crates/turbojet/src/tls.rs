@@ -1,5 +1,5 @@
 //! TLS transport (feature `tls`), using rustls with the `aws-lc-rs` crypto provider: its key
-//! exchange post-quantum first, the hybrid X25519MLKEM768, falling back to X25519 and the NIST curves
+//! exchange post-quantum first, the hybrid X25519MLKEM768, falling back to P-384, X25519 and P-256
 //! for a peer without it.
 //!
 //! Build a [`TlsAcceptor`] for [`Acceptor::serve_tls`](crate::Acceptor::serve_tls) or a

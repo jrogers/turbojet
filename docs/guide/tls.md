@@ -3,7 +3,7 @@
 Enable the `tls` feature of `turbojet` (rustls with the `aws-lc-rs` provider; nothing TLS-related is
 compiled without it). Building it needs a C compiler, and cmake on a target AWS-LC has no
 pregenerated bindings for. The key exchange is post-quantum first, the hybrid X25519MLKEM768, then
-X25519 and the NIST curves for a peer without it.
+P-384, X25519 and P-256 for a peer without it.
 
 ## From files
 
