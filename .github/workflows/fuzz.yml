@@ -38,6 +38,17 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: crates/turbojet/fuzz
+      # A step of its own: a runner that's killed loses its log but not which step it was in. The
+      # peak (memory and swap in use) shows how close the build is to that.
+      - name: Build the targets
+        working-directory: crates/turbojet
+        run: |
+          while sleep 1; do
+            awk '{ v[$1] = $2 } END { print int((v["MemTotal:"] - v["MemAvailable:"] + v["SwapTotal:"] - v["SwapFree:"]) / 1024) }' /proc/meminfo
+          done > "$RUNNER_TEMP/memory" &
+          cargo +nightly fuzz build --target "$(rustc +nightly -vV | sed -n 's/^host: //p')"
+          kill %1
+          echo "peak memory and swap: $(sort -n "$RUNNER_TEMP/memory" | tail -1) MiB"
       - run: scripts/fuzz.sh ${{ inputs.seconds || 600 }}
       # The inputs that failed, to replay locally (see crates/turbojet/fuzz/README.md).
       - uses: actions/upload-artifact@v7
