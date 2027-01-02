@@ -10,9 +10,9 @@ failure along with a panic:
 - `message`: a message body framed with a valid BodyLength and CheckSum, so it reaches the
   message parser (random bytes almost never checksum correctly), then read the ways the session
   and applications read it: fields, the view of the body, typed header fields, Display.
-- `typed`: a framed message parsed into any generated message type of FIX 4.2, 4.3, 4.4 or
-  5.0 SP2, repeating groups included (`build.rs` lists them from the generated sources). A
-  message that parses must write out as one that parses back to the same thing.
+- `typed`: a framed message parsed into any generated message type of FIX 4.0 to 5.0 SP2,
+  repeating groups included (`build.rs` lists them from the generated sources). A message that
+  parses must write out as one that parses back to the same thing.
 - `session`: an acceptor or initiator session fed a Logon, then fuzzed steps: messages from the
   counterparty with a valid header but any MsgType, MsgSeqNum and fields, time passing, the
   application sending or logging out, and operator sequence-number changes. Every message the
