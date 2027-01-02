@@ -16,14 +16,17 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # cargo-fuzz's default of one unit makes all of turbojet-fix a single LLVM module, and the build
+  # peaks at 21 GB. With 16 it peaks at 12 GB; some targets run slower (fast_decode by 40%).
+  RUSTFLAGS: -Ccodegen-units=16
 
 jobs:
   fuzz:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      # Compiling turbojet-fix with the sanitizer takes one rustc to about 15 GB, the edge of the
-      # runner's 16, and a runner that runs out is killed. Swap lets the build finish, slower.
+      # A runner that runs out of memory is killed, and its log lost. The build peaks at about 12 GB
+      # of the runner's 16; swap is the margin.
       - run: |
           sudo fallocate -l 8G /swapfile.fuzz
           sudo chmod 600 /swapfile.fuzz
